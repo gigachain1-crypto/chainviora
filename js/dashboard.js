@@ -1455,6 +1455,7 @@ function logUserActivity(item) {
   if (!duplicate) {
     txs.unshift(newTx);
     saveUserTransactions(txs);
+    currentTxPage = 1;
   }
 
   // Sync to backend database (skip if server endpoint already recorded the transaction)
@@ -1545,6 +1546,66 @@ function updateWithdrawalStatusBadges(txs) {
   }
 }
 
+const TX_PER_PAGE = 6;
+let currentTxPage = 1;
+
+window.goToTxPage = function(page) {
+  currentTxPage = Math.max(1, parseInt(page, 10) || 1);
+  renderUserTransactionsTable();
+};
+
+window.changeTxPage = function(delta) {
+  currentTxPage = Math.max(1, currentTxPage + (parseInt(delta, 10) || 0));
+  renderUserTransactionsTable();
+};
+
+function renderTxPagination(totalItems, totalPages) {
+  const bar = document.getElementById('txPaginationBar');
+  const infoEl = document.getElementById('txPageInfo');
+  const prevBtn = document.getElementById('txPrevPageBtn');
+  const nextBtn = document.getElementById('txNextPageBtn');
+  const numsEl = document.getElementById('txPageNumbers');
+  if (!bar) return;
+
+  if (totalPages <= 1) {
+    bar.classList.add('hidden');
+    bar.classList.remove('flex');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  bar.classList.add('flex');
+
+  const startNum = (currentTxPage - 1) * TX_PER_PAGE + 1;
+  const endNum = Math.min(currentTxPage * TX_PER_PAGE, totalItems);
+  if (infoEl) {
+    infoEl.textContent = `Showing ${startNum}–${endNum} of ${totalItems} • Page ${currentTxPage}/${totalPages}`;
+  }
+  if (prevBtn) prevBtn.disabled = currentTxPage <= 1;
+  if (nextBtn) nextBtn.disabled = currentTxPage >= totalPages;
+
+  if (numsEl) {
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+      if (p === 1 || p === totalPages || Math.abs(p - currentTxPage) <= 1) {
+        pages.push(p);
+      } else if (pages[pages.length - 1] !== '...') {
+        pages.push('...');
+      }
+    }
+    numsEl.innerHTML = pages.map(p => {
+      if (p === '...') {
+        return '<span class="px-1.5 text-slate-400 font-bold">…</span>';
+      }
+      const isActive = p === currentTxPage;
+      const cls = isActive
+        ? 'w-8 h-8 rounded-lg font-mono font-bold text-xs bg-slate-900 text-amber-300 border border-amber-400 shadow-xs cursor-default'
+        : 'w-8 h-8 rounded-lg font-mono font-bold text-xs bg-white text-slate-700 border border-slate-200 hover:bg-amber-50 hover:border-amber-300 transition-colors cursor-pointer';
+      return `<button type="button" onclick="goToTxPage(${p})" class="${cls}">${p}</button>`;
+    }).join('');
+  }
+}
+
 function renderUserTransactionsTable() {
   const table = document.getElementById('transactionHistoryTable');
   if (!table) return;
@@ -1557,6 +1618,7 @@ function renderUserTransactionsTable() {
   updateWithdrawalStatusBadges(txs);
 
   if (txs.length === 0) {
+    renderTxPagination(0, 0);
     table.innerHTML = `
       <tr id="emptyTxRow" class="text-center">
         <td colspan="6" class="py-10 text-center text-slate-400 font-medium">
@@ -1573,7 +1635,14 @@ function renderUserTransactionsTable() {
     return;
   }
 
-  table.innerHTML = txs.map(tx => {
+  const totalPages = Math.max(1, Math.ceil(txs.length / TX_PER_PAGE));
+  if (currentTxPage > totalPages) currentTxPage = totalPages;
+  const startIdx = (currentTxPage - 1) * TX_PER_PAGE;
+  const pageTxs = txs.slice(startIdx, startIdx + TX_PER_PAGE);
+
+  renderTxPagination(txs.length, totalPages);
+
+  table.innerHTML = pageTxs.map(tx => {
     const badge = getTxBadgeConfig(tx.type);
     const amountStr = String(tx.amount || '');
     const isPositive = amountStr.startsWith('+') || (!amountStr.startsWith('-') && (tx.type === 'Deposit' || tx.type.includes('Profit') || tx.type.includes('Bonus')));
