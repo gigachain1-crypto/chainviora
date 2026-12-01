@@ -131,7 +131,8 @@ module.exports = async (req, res) => {
 
             const sellerUsdt = parseFloat(seller.usdt_balance || 0);
             const sellerProfit = parseFloat(seller.lifetime_profit || 0);
-            const newSellerUsdt = isComplete ? sellerUsdt + 50.00 : sellerUsdt;
+            // Credit $50 Sell Profit strictly to withdrawable Total Profit (lifetime_profit), NOT deposit vault (usdt_balance)
+            const newSellerUsdt = sellerUsdt;
             const newSellerProfit = isComplete ? sellerProfit + 50.00 : sellerProfit;
             const newSellerSold = isComplete ? (parseInt(sSync.total_giga_sold || 0, 10) + 1) : (parseInt(sSync.total_giga_sold || 0, 10));
 

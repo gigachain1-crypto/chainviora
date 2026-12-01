@@ -1108,7 +1108,8 @@ module.exports = async (req, res) => {
             const currentUsdt = parseFloat(sellerProf.usdt_balance || 0);
             const currentProfit = parseFloat(sellerProf.lifetime_profit || 0);
             const payout = parseFloat(profit || 50.00);
-            const newUsdt = currentUsdt + payout;
+            // Credit Sell Profit strictly to withdrawable Total Profit (lifetime_profit), NOT deposit vault (usdt_balance)
+            const newUsdt = currentUsdt;
             const newProfit = currentProfit + payout;
 
             const sActivities = Array.isArray(sSync.activities) ? [...sSync.activities] : [];
