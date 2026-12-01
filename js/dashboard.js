@@ -12,7 +12,7 @@
     setTimeout(() => { if (splash.parentNode) splash.parentNode.removeChild(splash); }, 600);
   }
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('DOMContentLoaded', function () {
       const elapsed = Date.now() - (window._gigaSplashStartTime || 0);
       const wait = Math.max(minSplashTime - elapsed, 800);
       setTimeout(doRemove, wait);
@@ -1549,12 +1549,12 @@ function updateWithdrawalStatusBadges(txs) {
 const TX_PER_PAGE = 6;
 let currentTxPage = 1;
 
-window.goToTxPage = function(page) {
+window.goToTxPage = function (page) {
   currentTxPage = Math.max(1, parseInt(page, 10) || 1);
   renderUserTransactionsTable();
 };
 
-window.changeTxPage = function(delta) {
+window.changeTxPage = function (delta) {
   currentTxPage = Math.max(1, currentTxPage + (parseInt(delta, 10) || 0));
   renderUserTransactionsTable();
 };
@@ -2331,6 +2331,7 @@ function initBuySellMarket() {
       return;
     }
 
+    const lockButtons = Boolean(isExecutingBuy || window._isExecutingBuyGiga);
     filtered.forEach((item) => {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-amber-50/40 transition-colors';
@@ -2348,8 +2349,8 @@ function initBuySellMarket() {
           </span>
         </td>
         <td class="py-3 px-4 text-right">
-          <button type="button" data-id="${item.id}"
-            class="buy-unit-btn px-3.5 py-1.5 rounded-lg btn-rainbow-glow text-xs font-bold shadow-xs cursor-pointer">
+          <button type="button" data-id="${item.id}" ${lockButtons ? 'disabled' : ''}
+            class="buy-unit-btn px-3.5 py-1.5 rounded-lg btn-rainbow-glow text-xs font-bold shadow-xs ${lockButtons ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}">
             Buy ($30)
           </button>
         </td>
@@ -2494,9 +2495,12 @@ function initBuySellMarket() {
         return;
       }
 
-      const backgroundOrderId = `GIGA-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+      const uniqueSuffix = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID().slice(0, 8).toUpperCase()
+        : `${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const backgroundOrderId = `GIGA-ORD-${uniqueSuffix}`;
 
-      // ✅ Server-First Authoritative Purchase (atomic balance lock + single order + single tx)
+      // ✅ Server-First Authoritative Purchase (atomic balance lock + idempotency key + single tx)
       const buyRes = await fetch('/api/marketplace-buy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2504,7 +2508,8 @@ function initBuySellMarket() {
           user_id: currentUser.id || localStorage.getItem('supabase_user_id'),
           email: currentUser.email,
           username: currentUser.username,
-          background_order_id: backgroundOrderId
+          background_order_id: backgroundOrderId,
+          idempotency_key: backgroundOrderId
         })
       });
       const buyData = await buyRes.json().catch(() => ({}));

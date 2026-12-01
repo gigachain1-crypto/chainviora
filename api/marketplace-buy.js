@@ -16,11 +16,12 @@ module.exports = async (req, res) => {
   if (!proceed) return;
 
   try {
-    const { user_id, email, username, background_order_id } = req.body || {};
+    const { user_id, email, username, background_order_id, idempotency_key } = req.body || {};
 
     const cleanEmail = email ? email.trim().toLowerCase() : null;
     const cleanUsername = username ? username.trim() : 'GIGA Member';
-    const bgOrderId = background_order_id || `GIGA-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const rawBgId = (background_order_id || idempotency_key || '').toString().trim();
+    const bgOrderId = rawBgId || `GIGA-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const sellCode = `#SELL-${Math.floor(100000 + Math.random() * 900000)}`;
     const cost = 30.00;
 
@@ -54,42 +55,53 @@ module.exports = async (req, res) => {
       });
     }
 
-    // 🔒 Double-click / rapid purchase debounce guard: reject calls within 3 seconds of last GIGA buy
     const existingBuyerMap = (buyer.deposit_addresses && typeof buyer.deposit_addresses === 'object') ? buyer.deposit_addresses : {};
     const existingBuyerSync = existingBuyerMap.sync_state || {};
-    if (existingBuyerSync.last_buy_at) {
-      const diffMs = Date.now() - new Date(existingBuyerSync.last_buy_at).getTime();
-      if (diffMs >= 0 && diffMs < 3000) {
-        return res.status(429).json({
-          error: 'Purchase in progress. Please wait a moment before trying again.'
+    const existingPending = Array.isArray(existingBuyerSync.pending_sells) ? existingBuyerSync.pending_sells : [];
+    const existingProcessedIds = Array.isArray(existingBuyerSync.processed_buy_ids) ? existingBuyerSync.processed_buy_ids : [];
+
+    // 🔒 Idempotency Guard: If this exact background_order_id / idempotency_key already succeeded
+    // (e.g., mobile browser / proxy / network retry 20s later), return the existing order without charging again.
+    if (rawBgId) {
+      const existingOrder = existingPending.find(item => item.backgroundOrderId === rawBgId || item.idempotencyKey === rawBgId);
+      if (existingOrder || existingProcessedIds.includes(rawBgId)) {
+        const existingActivities = Array.isArray(existingBuyerSync.activities) ? existingBuyerSync.activities : [];
+        const existingAct = existingOrder
+          ? existingActivities.find(a => a.orderId === existingOrder.orderId)
+          : null;
+        return res.status(200).json({
+          success: true,
+          deduplicated: true,
+          new_usdt_balance: currentUsdt,
+          new_giga_balance: parseInt(buyer.giga_balance || 0, 10),
+          tx_hash: (existingAct && existingAct.txHash) || null,
+          activity: existingAct || null,
+          order: existingOrder || null,
+          matched_seller: null
         });
       }
     }
 
-    // 🔒 ATOMIC BALANCE LOCK: Deduct $30 ONLY if DB usdt_balance >= $30 right now
-    // Prevents concurrent requests or double-clicks from ever buying 2 GIGA with $30
-    const updatedUsdt = Math.max(0, parseFloat((currentUsdt - cost).toFixed(2)));
-    const buyTimestampIso = new Date().toISOString();
-    const { data: lockedRows, error: lockErr } = await supabase
-      .from('profiles')
-      .update({
-        usdt_balance: updatedUsdt,
-        balance_usdt: updatedUsdt,
-        last_updated: buyTimestampIso
-      })
-      .eq('id', buyer.id)
-      .gte('usdt_balance', cost)
-      .select('*');
-
-    if (lockErr || !lockedRows || lockedRows.length === 0) {
-      return res.status(400).json({
-        error: 'Insufficient USDT balance or concurrent purchase already processed.'
-      });
+    // 🔒 Double-click / rapid purchase debounce guard: reject calls within 5 seconds of last GIGA buy
+    if (existingBuyerSync.last_buy_at) {
+      const diffMs = Date.now() - new Date(existingBuyerSync.last_buy_at).getTime();
+      if (diffMs >= 0 && diffMs < 5000) {
+        return res.status(429).json({
+          error: 'Purchase already processed moments ago. Please wait a few seconds before buying again.'
+        });
+      }
     }
-    buyer = lockedRows[0];
+
+    // Prepare buyer order, activity, and sync_state payload BEFORE locking so it commits atomically in 1 write
+    const updatedUsdt = Math.max(0, parseFloat((currentUsdt - cost).toFixed(2)));
+    const newGigaBalance = parseInt(buyer.giga_balance || 0, 10) + 1;
+    const buyTimestampIso = new Date().toISOString();
+    const buyerTxHash = '0x' + crypto.randomBytes(32).toString('hex');
+
     const newPendingOrder = {
       orderId: sellCode,
       backgroundOrderId: bgOrderId,
+      idempotencyKey: rawBgId || bgOrderId,
       amount: 1,
       price: cost,
       profit: 50.00,
@@ -97,8 +109,72 @@ module.exports = async (req, res) => {
       requiredBuyers: 3,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: 'Pending',
-      created_at: new Date().toISOString()
+      created_at: buyTimestampIso
     };
+
+    const newTotalBought = Math.max((parseInt(existingBuyerSync.total_giga_bought || 0, 10)) + 1, newGigaBalance);
+    const existingActivities = Array.isArray(existingBuyerSync.activities) ? existingBuyerSync.activities : [];
+    const buyActivity = {
+      id: 'buy_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+      isoTime: buyTimestampIso,
+      type: 'Buy GIGA',
+      asset: '1 GIGA ($30.00)',
+      amount: '-$30.00 USDT',
+      status: 'Completed',
+      txHash: buyerTxHash,
+      notes: `Bought 1 GIGA ($30.00) — Placed in Sell Queue (${sellCode})`,
+      rawAmount: 30.00,
+      orderId: sellCode
+    };
+    const updatedActivities = [buyActivity, ...existingActivities].slice(0, 50);
+    const updatedPending = [newPendingOrder, ...existingPending];
+    const updatedProcessedIds = [bgOrderId, ...existingProcessedIds.filter(id => id !== bgOrderId)].slice(0, 50);
+
+    const updatedSync = {
+      ...existingBuyerSync,
+      usdt_balance: updatedUsdt,
+      giga_balance: newGigaBalance,
+      total_giga_bought: newTotalBought,
+      last_buy_at: buyTimestampIso,
+      processed_buy_ids: updatedProcessedIds,
+      pending_sells: updatedPending,
+      activities: updatedActivities
+    };
+
+    // 🔒 ATOMIC CAS BALANCE & ORDER LOCK:
+    // Matches exact previous usdt_balance & giga_balance so concurrent requests can NEVER both succeed.
+    let lockQuery = supabase
+      .from('profiles')
+      .update({
+        usdt_balance: updatedUsdt,
+        balance_usdt: updatedUsdt,
+        giga_balance: newGigaBalance,
+        balance_giga: newGigaBalance,
+        deposit_addresses: {
+          ...existingBuyerMap,
+          sync_state: updatedSync
+        },
+        last_updated: buyTimestampIso
+      })
+      .eq('id', buyer.id)
+      .gte('usdt_balance', cost)
+      .eq('usdt_balance', buyer.usdt_balance);
+
+    if (buyer.giga_balance !== null && buyer.giga_balance !== undefined) {
+      lockQuery = lockQuery.eq('giga_balance', buyer.giga_balance);
+    } else {
+      lockQuery = lockQuery.is('giga_balance', null);
+    }
+
+    const { data: lockedRows, error: lockErr } = await lockQuery.select('*');
+
+    if (lockErr || !lockedRows || lockedRows.length === 0) {
+      return res.status(409).json({
+        error: 'Purchase already in progress or balance changed. Please refresh and check your Sell queue.'
+      });
+    }
+    buyer = lockedRows[0];
 
     // 3. Matchmaker Engine: Find pending order from ANOTHER seller in profiles
     let matchedSellerOrder = null;
@@ -200,76 +276,21 @@ module.exports = async (req, res) => {
       console.warn('Marketplace matching error (non-fatal):', matchingErr.message);
     }
 
-    // 4. Update Buyer: Save new Pending Sell Order & Activity (USDT balance already atomically deducted above)
-    let buyerTxHash = null;
-    let buyActivity = null;
-    let newGigaBalance = parseInt(buyer.giga_balance || 0, 10) + 1;
-
-    if (buyer) {
-      buyerTxHash = '0x' + crypto.randomBytes(32).toString('hex');
-      const buyerMap = (buyer.deposit_addresses && typeof buyer.deposit_addresses === 'object') ? buyer.deposit_addresses : {};
-      const buyerSync = buyerMap.sync_state || {};
-      const existingPending = Array.isArray(buyerSync.pending_sells) ? buyerSync.pending_sells : [];
-      const updatedPending = [newPendingOrder, ...existingPending];
-      const newTotalBought = Math.max((parseInt(buyerSync.total_giga_bought || 0, 10)) + 1, newGigaBalance);
-
-      const existingActivities = Array.isArray(buyerSync.activities) ? buyerSync.activities : [];
-      buyActivity = {
-        id: 'buy_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-        isoTime: new Date().toISOString(),
-        type: 'Buy GIGA',
-        asset: '1 GIGA ($30.00)',
-        amount: '-$30.00 USDT',
-        status: 'Completed',
-        txHash: buyerTxHash,
-        notes: `Bought 1 GIGA ($30.00) — Placed in Sell Queue (${sellCode})`,
-        rawAmount: 30.00,
-        orderId: sellCode
-      };
-      const updatedActivities = [buyActivity, ...existingActivities].slice(0, 50);
-
-      const updatedSync = {
-        ...buyerSync,
-        usdt_balance: updatedUsdt,
-        giga_balance: newGigaBalance,
-        total_giga_bought: newTotalBought,
-        last_buy_at: buyTimestampIso,
-        pending_sells: updatedPending,
-        activities: updatedActivities
-      };
-
-      await supabase
-        .from('profiles')
-        .update({
-          usdt_balance: updatedUsdt,
-          balance_usdt: updatedUsdt,
-          giga_balance: newGigaBalance,
-          balance_giga: newGigaBalance,
-          deposit_addresses: {
-            ...buyerMap,
-            sync_state: updatedSync
-          },
-          last_updated: new Date().toISOString()
-        })
-        .eq('id', buyer.id);
-
-      // Record transaction once on server
-      try {
-        await supabase.from('transactions').insert({
-          user_id: buyer.id,
-          type: 'buy_giga',
-          amount_usdt: 30.00,
-          amount_giga: 1.0000,
-          tx_hash: buyerTxHash,
-          order_id: sellCode,
-          status: 'completed',
-          notes: `Bought 1 GIGA ($30.00) — placed in sell queue (${sellCode})`,
-          created_at: new Date().toISOString()
-        });
-      } catch (txErr) {
-        console.warn('buy_giga transaction record error:', txErr.message);
-      }
+    // 4. Record transaction once on server (buyer profile, balance & sell queue already committed atomically above)
+    try {
+      await supabase.from('transactions').insert({
+        user_id: buyer.id,
+        type: 'buy_giga',
+        amount_usdt: 30.00,
+        amount_giga: 1.0000,
+        tx_hash: buyerTxHash,
+        order_id: sellCode,
+        status: 'completed',
+        notes: `Bought 1 GIGA ($30.00) — placed in sell queue (${sellCode})`,
+        created_at: new Date().toISOString()
+      });
+    } catch (txErr) {
+      console.warn('buy_giga transaction record error:', txErr.message);
     }
 
     return res.status(200).json({
