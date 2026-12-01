@@ -140,35 +140,42 @@ module.exports = async (req, res) => {
           }
 
           if (profile) {
-            const existingMap = (profile.deposit_addresses && typeof profile.deposit_addresses === 'object') ? profile.deposit_addresses : {};
-            const existingSync = existingMap.sync_state || {};
-            const creditedDeposits = existingMap.credited_deposits || existingSync.credited_deposits || {};
+            // Helper to locate & lock profile atomically (prevents concurrent IPN + poll double-credit race)
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (attempt > 0) {
+                const { data: freshProf } = await supabase.from('profiles').select('*').eq('id', profile.id).maybeSingle();
+                if (!freshProf) break;
+                profile = freshProf;
+              }
 
-            // DEDUPLICATION CHECK 1: in profile.deposit_addresses.credited_deposits
-            if (creditedDeposits[depCheckKey]) {
-              alreadyCredited = true;
-              newBalance = parseFloat(profile.usdt_balance || 0);
-            }
+              const existingMap = (profile.deposit_addresses && typeof profile.deposit_addresses === 'object') ? profile.deposit_addresses : {};
+              const existingSync = existingMap.sync_state || {};
+              const creditedDeposits = existingMap.credited_deposits || existingSync.credited_deposits || {};
 
-            // DEDUPLICATION CHECK 2: in Supabase transactions table
-            if (!alreadyCredited) {
-              const { data: existingTx } = await supabase
+              // DEDUPLICATION CHECK 1: in profile.deposit_addresses.credited_deposits
+              if (creditedDeposits[depCheckKey]) {
+                alreadyCredited = true;
+                newBalance = parseFloat(profile.usdt_balance || 0);
+                break;
+              }
+
+              // DEDUPLICATION CHECK 2: in Supabase transactions table (limit(1) avoids error on >1 legacy rows)
+              const { data: existingTxList } = await supabase
                 .from('transactions')
                 .select('id')
                 .eq('user_id', profile.id)
                 .or(`notes.ilike.%${depCheckKey}%,tx_hash.eq.${txHash}`)
-                .maybeSingle();
+                .limit(1);
 
-              if (existingTx) {
+              if (existingTxList && existingTxList.length > 0) {
                 alreadyCredited = true;
                 newBalance = parseFloat(profile.usdt_balance || 0);
+                break;
               }
-            }
 
-            // CREDIT ONLY IF NEVER CREDITED BEFORE
-            if (!alreadyCredited) {
+              // CREDIT ONLY IF ATOMIC LOCK SUCCEEDS (Compare-And-Swap on last_updated)
               const curBal = parseFloat(profile.usdt_balance || 0);
-              newBalance = curBal + creditAmount;
+              newBalance = parseFloat((curBal + creditAmount).toFixed(4));
 
               const updatedCreditedMap = {
                 ...creditedDeposits,
@@ -184,10 +191,11 @@ module.exports = async (req, res) => {
                 credited_deposits: updatedCreditedMap
               };
 
-              await supabase
+              let lockQuery = supabase
                 .from('profiles')
                 .update({
                   usdt_balance: newBalance,
+                  balance_usdt: newBalance,
                   deposit_address: payAddress || profile.deposit_address,
                   deposit_addresses: {
                     ...existingMap,
@@ -198,7 +206,23 @@ module.exports = async (req, res) => {
                 })
                 .eq('id', profile.id);
 
-              // Record in transactions (clean schema without missing columns)
+              if (profile.last_updated) {
+                lockQuery = lockQuery.eq('last_updated', profile.last_updated);
+              } else {
+                lockQuery = lockQuery.is('last_updated', null);
+              }
+
+              const { data: lockedRows, error: lockErr } = await lockQuery.select('id, usdt_balance');
+              if (lockErr || !lockedRows || lockedRows.length === 0) {
+                // Another concurrent request updated profile first — re-fetch and re-check deduplication!
+                if (attempt === 2) {
+                  alreadyCredited = true;
+                  newBalance = parseFloat(profile.usdt_balance || 0);
+                }
+                continue;
+              }
+
+              // Lock won! Now safely record the single deposit transaction & referral update
               try {
                 await supabase.from('transactions').insert({
                   user_id: profile.id,
@@ -245,6 +269,8 @@ module.exports = async (req, res) => {
                   console.warn('referrals upsert notice:', refUpsertErr.message);
                 }
               }
+
+              break; // Successfully credited once
             }
           }
         } catch (dbErr) {
