@@ -37,6 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initNotificationSystem();
   initAboutUsModal();
   initUserProfileModal();
+  initBottomNavigation();
 });
 
 // State
@@ -299,6 +300,7 @@ function initDashboardUser() {
 
       localStorage.removeItem('gigachain_current_user');
       localStorage.removeItem('gigachain_username');
+      try { sessionStorage.removeItem('giga_active_nav_tab'); } catch (e) { }
 
       // Sign out from Supabase (capped at 1.2s so slow network never blocks redirect)
       try {
@@ -1905,7 +1907,7 @@ function showToast(message, type = 'info') {
   if (!container) {
     container = document.createElement('div');
     container.id = 'toastContainer';
-    container.className = 'fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none';
+    container.className = 'fixed bottom-24 right-4 sm:right-6 z-50 flex flex-col gap-2 pointer-events-none';
     document.body.appendChild(container);
   }
 
@@ -2888,7 +2890,82 @@ function initNotificationSystem() {
 }
 
 /* --------------------------------------------------------------------------
-   About Us & Official Whitepaper Modal Management
+   Fixed Bottom Navigation Bar Controller (Home, Buy GIGA, Sell GIGA, Assets, About)
+   -------------------------------------------------------------------------- */
+function initBottomNavigation() {
+  const VALID_TABS = ['home', 'buy', 'sell', 'assets', 'about'];
+
+  window.switchDashboardTab = function (tabName, options = {}) {
+    const target = VALID_TABS.includes(tabName) ? tabName : 'home';
+
+    // Show/hide existing dashboard sections without altering DOM state or event bindings
+    document.querySelectorAll('main [data-nav-tabs]').forEach((section) => {
+      const allowed = (section.getAttribute('data-nav-tabs') || '').split(/\s+/).filter(Boolean);
+      if (allowed.includes(target)) {
+        section.classList.remove('hidden');
+      } else {
+        section.classList.add('hidden');
+      }
+    });
+
+    // Update Bottom Nav active tab highlight
+    document.querySelectorAll('#bottomNavBar [data-nav-tab]').forEach((btn) => {
+      const btnTab = btn.getAttribute('data-nav-tab');
+      const isActive = btnTab === target;
+      btn.classList.toggle('is-active', isActive);
+      if (isActive) {
+        btn.setAttribute('aria-current', 'page');
+      } else {
+        btn.removeAttribute('aria-current');
+      }
+    });
+
+    try {
+      sessionStorage.setItem('giga_active_nav_tab', target);
+    } catch (e) { }
+
+    // Ensure freshly switched tab views reflect latest synced state
+    if ((target === 'home' || target === 'assets') && typeof updateBalanceDisplays === 'function') {
+      updateBalanceDisplays();
+    }
+    if (target === 'sell' && typeof window.renderPendingSellsGlobal === 'function') {
+      window.renderPendingSellsGlobal();
+    }
+    if (target === 'assets' && typeof renderUserTransactionsTable === 'function') {
+      renderUserTransactionsTable();
+    }
+
+    if (!options.skipScroll) {
+      window.scrollTo(0, 0);
+    }
+  };
+
+  // Determine initial tab (URL hash takes priority, else saved session tab, else 'home')
+  let initialTab = 'home';
+  const rawHash = (window.location.hash || '').replace('#', '').toLowerCase();
+  if (VALID_TABS.includes(rawHash)) {
+    initialTab = rawHash;
+  } else {
+    try {
+      const saved = sessionStorage.getItem('giga_active_nav_tab');
+      if (saved && VALID_TABS.includes(saved)) {
+        initialTab = saved;
+      }
+    } catch (e) { }
+  }
+
+  window.switchDashboardTab(initialTab, { skipScroll: true });
+
+  window.addEventListener('hashchange', () => {
+    const h = (window.location.hash || '').replace('#', '').toLowerCase();
+    if (VALID_TABS.includes(h)) {
+      window.switchDashboardTab(h);
+    }
+  });
+}
+
+/* --------------------------------------------------------------------------
+   About Us & Official Whitepaper Section Controller
    -------------------------------------------------------------------------- */
 function initAboutUsModal() {
   const openBtn = document.getElementById('openAboutUsBtn');
@@ -2901,6 +2978,10 @@ function initAboutUsModal() {
   const whitepaperTabContent = document.getElementById('whitepaperTabContent');
 
   function openModal() {
+    if (typeof window.switchDashboardTab === 'function') {
+      window.switchDashboardTab('about');
+      return;
+    }
     if (!modal) return;
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -2950,7 +3031,7 @@ function initAboutUsModal() {
     }
   });
 
-  // Global trigger
+  // Global trigger routes cleanly to the About tab
   window.openAboutUsModal = openModal;
 }
 

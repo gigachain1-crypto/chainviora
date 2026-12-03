@@ -333,3 +333,61 @@ body {
     border-radius: 0.75rem !important;
   }
 }
+
+/* ==========================================================================
+   FIXED BOTTOM NAVIGATION BAR (App-Style Sticky Bottom Tab Bar)
+   ========================================================================== */
+#bottomNavBar {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.bottom-nav-shell {
+  position: relative;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.97) 0%, rgba(9, 13, 26, 0.99) 100%) padding-box,
+    var(--rainbow-gradient) border-box;
+  box-shadow:
+    0 10px 35px -5px rgba(15, 23, 42, 0.5),
+    0 4px 18px rgba(212, 175, 55, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.bottom-nav-item {
+  position: relative;
+  color: #cbd5e1;
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bottom-nav-item:hover {
+  color: #fde68a;
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+.bottom-nav-item:active {
+  transform: scale(0.96);
+}
+
+.bottom-nav-item.is-active {
+  color: #fbbf24;
+  background: radial-gradient(circle at 50% 35%, rgba(251, 191, 36, 0.18) 0%, rgba(212, 175, 55, 0.05) 75%, transparent 100%);
+}
+
+.bottom-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 2.5px;
+  border-radius: 0 0 9999px 9999px;
+  background: linear-gradient(90deg, #f59e0b, #fde047, #f59e0b);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+}
+
+.bottom-nav-item.is-active svg {
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.55));
+}
