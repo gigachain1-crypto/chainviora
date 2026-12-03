@@ -11,11 +11,11 @@
 
   <!-- Splash Screen: shown while dashboard loads -->
   <script>
-    (function() {
+    (function () {
       try {
         window._gigaSplashStartTime = Date.now();
         injectGigaSplash('Loading your Dashboard...');
-      } catch(e) {}
+      } catch (e) { }
     })();
     function injectGigaSplash(subtitle) {
       var s = document.createElement('div');
@@ -164,7 +164,8 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 
-<body class="relative min-h-screen text-slate-800 antialiased selection:bg-amber-200 selection:text-amber-900 pb-28 sm:pb-32">
+<body
+  class="relative min-h-screen text-slate-800 antialiased selection:bg-amber-200 selection:text-amber-900 pb-28 sm:pb-32">
 
   <!-- Background Interactive Crypto Canvas -->
   <canvas id="networkCanvas"></canvas>
@@ -255,7 +256,8 @@
   <main class="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-[82px] sm:pt-[108px]">
 
     <!-- Dashboard Header (Username Display) -->
-    <div id="welcomeUsernameStrip" data-nav-tabs="home" class="flex items-center justify-between pb-2 sm:pb-2.5 border-b border-amber-200/50">
+    <div id="welcomeUsernameStrip" data-nav-tabs="home"
+      class="flex items-center justify-between pb-2 sm:pb-2.5 border-b border-amber-200/50">
       <div id="welcomeUsernameContainer" class="flex items-center gap-2 sm:gap-3 cursor-pointer group select-none"
         onclick="openProfileModal()" title="Click to view Account Details (Username, Name, Email, Register Date)">
         <div
@@ -387,7 +389,8 @@
                 </div>
               </div>
               <span
-                class="hidden sm:inline-block text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 whitespace-nowrap">BUY POOL</span>
+                class="hidden sm:inline-block text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 whitespace-nowrap">BUY
+                POOL</span>
             </div>
             <div
               class="mt-2 sm:mt-3 flex items-center justify-between pt-1.5 sm:pt-2.5 border-t border-white/10 text-[10px] sm:text-[11px]">
@@ -467,6 +470,78 @@
             </div>
           </div>
 
+          <!-- CARD 5: INVITED — Deep Royal Cyan-Indigo Premium (Click to view list) -->
+          <div id="invitedCardBtn" title="Click to view invited users list"
+            class="portfolio-card-invited col-span-1 relative overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 flex flex-col justify-between min-h-[105px] sm:min-h-[130px] cursor-pointer select-none group">
+            <div
+              class="absolute -top-6 -right-6 w-20 sm:w-28 h-20 sm:h-28 bg-cyan-400/20 rounded-full blur-xl sm:blur-2xl pointer-events-none">
+            </div>
+            <div class="flex items-start justify-between gap-1">
+              <div class="flex items-center gap-2 sm:gap-3">
+                <div
+                  class="w-7 h-7 sm:w-11 sm:h-11 rounded-lg sm:rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center shadow-inner shrink-0 text-cyan-300">
+                  <svg class="w-4 h-4 sm:w-6 sm:h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                      d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p
+                    class="text-[9px] sm:text-[11px] font-bold text-cyan-200/80 uppercase tracking-wider leading-tight">
+                    Invited</p>
+                  <p id="totalReferralsCount"
+                    class="text-base sm:text-2xl font-black font-mono text-white leading-tight mt-0.5">0</p>
+                </div>
+              </div>
+              <span
+                class="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-cyan-400/20 text-cyan-200 border border-cyan-400/30 whitespace-nowrap group-hover:bg-cyan-400/40 transition-colors">VIEW</span>
+            </div>
+            <div
+              class="mt-2 sm:mt-3 flex items-center justify-between pt-1.5 sm:pt-2.5 border-t border-white/10 text-[10px] sm:text-[11px]">
+              <span class="text-cyan-200/60 font-medium">Invited Users</span>
+              <span class="font-mono font-bold text-cyan-100 inline-flex items-center gap-1">
+                <span>List</span>
+                <svg class="w-3 h-3 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round"
+                    d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                </svg>
+              </span>
+            </div>
+          </div>
+
+          <!-- CARD 6: EARNED (Referral Bonus) — Deep Teal-Jade Premium -->
+          <div
+            class="portfolio-card-earned col-span-1 relative overflow-hidden rounded-xl sm:rounded-2xl p-2.5 sm:p-4 flex flex-col justify-between min-h-[105px] sm:min-h-[130px] cursor-default select-none">
+            <div
+              class="absolute -top-6 -right-6 w-20 sm:w-28 h-20 sm:h-28 bg-teal-400/20 rounded-full blur-xl sm:blur-2xl pointer-events-none">
+            </div>
+            <div class="flex items-start justify-between gap-1">
+              <div class="flex items-center gap-2 sm:gap-3">
+                <div
+                  class="w-7 h-7 sm:w-11 sm:h-11 rounded-lg sm:rounded-2xl bg-white/10 backdrop-blur-sm border border-white/20 flex items-center justify-center shadow-inner shrink-0 text-teal-300">
+                  <svg class="w-4 h-4 sm:w-6 sm:h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                      d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <p
+                    class="text-[9px] sm:text-[11px] font-bold text-teal-200/80 uppercase tracking-wider leading-tight">
+                    Earned</p>
+                  <p id="totalReferralEarned"
+                    class="text-base sm:text-2xl font-black font-mono text-white leading-tight mt-0.5">$0.00</p>
+                </div>
+              </div>
+              <span
+                class="hidden sm:inline-block text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-400/20 text-teal-200 border border-teal-400/30 whitespace-nowrap">BONUS</span>
+            </div>
+            <div
+              class="mt-2 sm:mt-3 flex items-center justify-between pt-1.5 sm:pt-2.5 border-t border-white/10 text-[10px] sm:text-[11px]">
+              <span class="text-teal-200/60 font-medium">Ref Bonus</span>
+              <span class="font-mono font-bold text-teal-100">+$5.00 / Ref</span>
+            </div>
+          </div>
+
         </div>
 
       </div>
@@ -481,7 +556,8 @@
       <!-- BUY BOX (Full Width inside Buy GIGA tab: 100 GIGA List @ $30 each) -->
       <div class="multi-border-card card-bg-buy p-3.5 sm:p-7 shadow-xl flex flex-col justify-between">
         <div>
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 sm:p-3 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs">
+          <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-2.5 sm:p-3 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs">
             <div class="flex items-center gap-3">
               <img src="assets/icon-buy-pool.svg" alt="Buy GIGA (Available Pool)"
                 class="w-10 h-10 rounded-xl object-contain drop-shadow-sm select-none">
@@ -502,7 +578,8 @@
           </div>
 
           <!-- Pool Info Bar -->
-          <div class="mt-3 px-2.5 py-1.5 rounded-lg bg-white/90 border border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-600 font-medium">
+          <div
+            class="mt-3 px-2.5 py-1.5 rounded-lg bg-white/90 border border-slate-200/80 flex items-center justify-between gap-2 text-xs text-slate-600 font-medium">
             <div class="flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span class="font-bold text-slate-700">Available Units in Pool</span>
@@ -534,7 +611,8 @@
           </div>
         </div>
 
-        <div class="mt-3 p-2.5 sm:px-3.5 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs flex items-center justify-between gap-2 text-[11px] text-slate-600">
+        <div
+          class="mt-3 p-2.5 sm:px-3.5 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs flex items-center justify-between gap-2 text-[11px] text-slate-600">
           <span>* Click any row's <strong class="text-slate-900">Buy ($30)</strong> button to purchase 1 GIGA.</span>
           <span class="font-mono text-emerald-700 font-bold shrink-0">USDT Auto-Deduction</span>
         </div>
@@ -550,7 +628,8 @@
       <!-- SELL BOX (My Pending Sell Queue) -->
       <div class="multi-border-card card-bg-sell p-3.5 sm:p-7 shadow-xl flex flex-col justify-between">
         <div>
-          <div class="flex items-center justify-between p-2.5 sm:p-3 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs">
+          <div
+            class="flex items-center justify-between p-2.5 sm:p-3 rounded-xl bg-white/95 border border-amber-200/80 shadow-xs">
             <div class="flex items-center gap-3">
               <img src="assets/icon-sell-queue.svg" alt="Sell GIGA"
                 class="w-10 h-10 rounded-xl object-contain drop-shadow-sm select-none">
@@ -591,7 +670,8 @@
 
           <!-- List of User's Pending Sells -->
           <div class="mt-3.5">
-            <div class="flex items-center justify-between mb-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200/80">
+            <div
+              class="flex items-center justify-between mb-2 px-2.5 py-1.5 rounded-lg bg-white/95 border border-slate-200/80">
               <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Your Pending Sell Queue</span>
               <span class="text-[11px] text-slate-700 font-mono font-bold">1 GIGA = $30</span>
             </div>
@@ -630,7 +710,8 @@
     <!-- ====================================================================
          REFER & EARN BOX (Home Tab)
          ==================================================================== -->
-    <div id="navReferSection" data-nav-tabs="home" class="mt-4 sm:mt-8 multi-border-card p-3.5 sm:p-7 bg-white shadow-xl">
+    <div id="navReferSection" data-nav-tabs="home"
+      class="mt-4 sm:mt-8 multi-border-card p-3.5 sm:p-7 bg-white shadow-xl">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
         <div class="flex items-center gap-3">
           <div
@@ -667,8 +748,8 @@
           </div>
         </div>
 
-        <!-- Shareable Referral Link Box (Col 4) -->
-        <div class="md:col-span-4">
+        <!-- Shareable Referral Link Box (Col 5) -->
+        <div class="md:col-span-5">
           <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your Shareable Referral
             Link</span>
           <div class="mt-1 flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
@@ -686,29 +767,8 @@
           </div>
         </div>
 
-        <!-- Referral Stats (Col 2) -->
-        <div class="md:col-span-2 grid grid-cols-2 gap-2 text-center">
-          <div id="invitedCardBtn"
-            class="p-2 rounded-xl bg-amber-50/70 border border-amber-200 hover:bg-amber-100/80 hover:border-amber-400 transition-all cursor-pointer group shadow-2xs relative"
-            title="Click to view invited users list">
-            <div class="flex items-center justify-center gap-1">
-              <p class="text-[10px] text-slate-500 font-medium group-hover:text-amber-800">Invited</p>
-              <svg class="w-2.5 h-2.5 text-amber-500 opacity-60 group-hover:opacity-100" fill="none"
-                stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-              </svg>
-            </div>
-            <p id="totalReferralsCount" class="text-sm font-black text-amber-900 font-mono mt-0.5">0</p>
-          </div>
-          <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 shadow-2xs">
-            <p class="text-[10px] text-slate-500 font-medium">Earned</p>
-            <p id="totalReferralEarned" class="text-xs font-black text-emerald-800 font-mono mt-0.5">$0.00</p>
-          </div>
-        </div>
-
-        <!-- Share Button (Col 3) -->
-        <div class="md:col-span-3">
+        <!-- Share Button (Col 4) -->
+        <div class="md:col-span-4 md:self-end">
           <button id="shareRefBtn"
             class="w-full btn-rainbow-light py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-sm text-center cursor-pointer">
             <svg class="w-4 h-4 text-emerald-600" fill="currentColor" viewBox="0 0 24 24">
@@ -724,7 +784,8 @@
     <!-- ====================================================================
          RECENT ACTIVITY & TRANSACTIONS TABLE (Assets Tab)
          ==================================================================== -->
-    <div id="navAssetsHistorySection" data-nav-tabs="assets" class="hidden mt-4 sm:mt-8 multi-border-card p-3.5 sm:p-8 bg-white shadow-xl">
+    <div id="navAssetsHistorySection" data-nav-tabs="assets"
+      class="hidden mt-4 sm:mt-8 multi-border-card p-3.5 sm:p-8 bg-white shadow-xl">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
         <div>
           <h2 class="text-lg font-bold font-display text-slate-900">Recent Transactions History</h2>
@@ -778,7 +839,8 @@
       </div>
 
       <!-- Pagination Bar (6 items per page) -->
-      <div id="txPaginationBar" class="hidden mt-4 pt-3.5 border-t border-slate-100 flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+      <div id="txPaginationBar"
+        class="hidden mt-4 pt-3.5 border-t border-slate-100 flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
         <span id="txPageInfo" class="text-slate-500 font-medium font-mono">Showing 1–6 of 6</span>
         <div class="flex items-center gap-1.5 flex-wrap justify-center">
           <button type="button" id="txPrevPageBtn" onclick="changeTxPage(-1)"
@@ -810,336 +872,391 @@
             </span>
             <span class="text-xs text-slate-400 font-mono">• Official Ecosystem Guide</span>
           </div>
-          <span class="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+          <span
+            class="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
             v2.4 Live
           </span>
         </div>
 
-          <!-- 1. BIG PROMINENT GIGACHAIN LOGO & HEADER -->
+        <!-- 1. BIG PROMINENT GIGACHAIN LOGO & HEADER -->
+        <div
+          class="text-center py-6 sm:py-10 px-4 rounded-3xl bg-gradient-to-b from-amber-50/90 via-white to-transparent border-2 border-amber-200 shadow-sm relative overflow-hidden">
           <div
-            class="text-center py-6 sm:py-10 px-4 rounded-3xl bg-gradient-to-b from-amber-50/90 via-white to-transparent border-2 border-amber-200 shadow-sm relative overflow-hidden">
-            <div
-              class="absolute -top-12 left-1/2 -translate-x-1/2 w-72 h-72 bg-amber-400/25 rounded-full blur-3xl pointer-events-none">
-            </div>
-
-            <!-- Enlarged Big Logo -->
-            <div class="flex justify-center my-3 sm:my-6">
-              <img src="assets/gigachain-logo.png" alt="GIGACHAIN Logo"
-                class="h-44 sm:h-64 md:h-72 w-auto max-w-full object-contain drop-shadow-2xl hover:scale-105 transition-transform duration-300 mx-auto">
-            </div>
-
-            <h2 class="text-2xl sm:text-4xl font-display font-black text-slate-900 tracking-tight">
-              <span class="text-rainbow-gradient">GIGACHAIN</span> PROTOCOL
-            </h2>
-            <p class="mt-2 text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto leading-relaxed font-medium">
-              The Next-Generation Decentralized Liquidity Protocol powering Fixed-Rate Trading, Algorithmic Peer-to-Peer
-              Queue Matching, and Realized Yield Distribution.
-            </p>
-
-            <!-- Verification & Trust Badges -->
-            <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <span
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
-                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Mainnet 2.0 Live
-              </span>
-              <span
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs">
-                🛡️ CertiK &amp; Hacken Audited
-              </span>
-              <span
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs">
-                ⚡ 100% On-Chain Verifiable
-              </span>
-              <span
-                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs">
-                🌐 Cross-Device Auto-Sync
-              </span>
-            </div>
+            class="absolute -top-12 left-1/2 -translate-x-1/2 w-72 h-72 bg-amber-400/25 rounded-full blur-3xl pointer-events-none">
           </div>
 
-          <!-- 2. TAB SWITCHER -->
-          <div class="flex items-center justify-center p-1.5 bg-slate-100 rounded-xl max-w-md mx-auto shadow-inner">
-            <button id="aboutTabBtn" type="button"
-              class="flex-1 py-2 px-4 rounded-lg font-bold text-xs sm:text-sm text-slate-900 bg-white shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 border border-slate-200">
-              <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>About Gigachain</span>
-            </button>
-            <button id="whitepaperTabBtn" type="button"
-              class="flex-1 py-2 px-4 rounded-lg font-bold text-xs sm:text-sm text-slate-500 hover:text-slate-900 transition-all cursor-pointer flex items-center justify-center gap-1.5">
-              <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              <span>Official Whitepaper</span>
-            </button>
+          <!-- Enlarged Big Logo -->
+          <div class="flex justify-center my-3 sm:my-6">
+            <img src="assets/gigachain-logo.png" alt="GIGACHAIN Logo"
+              class="h-44 sm:h-64 md:h-72 w-auto max-w-full object-contain drop-shadow-2xl hover:scale-105 transition-transform duration-300 mx-auto">
           </div>
 
-          <!-- ================================================================
+          <h2 class="text-2xl sm:text-4xl font-display font-black text-slate-900 tracking-tight">
+            <span class="text-rainbow-gradient">GIGACHAIN</span> PROTOCOL
+          </h2>
+          <p class="mt-2 text-xs sm:text-sm text-slate-600 max-w-2xl mx-auto leading-relaxed font-medium">
+            The Next-Generation Decentralized Liquidity Protocol powering Fixed-Rate Trading, Algorithmic Peer-to-Peer
+            Queue Matching, and Realized Yield Distribution.
+          </p>
+
+          <!-- Verification & Trust Badges -->
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <span
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              Mainnet 2.0 Live
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-300 shadow-2xs">
+              🛡️ CertiK &amp; Hacken Audited
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-300 shadow-2xs">
+              ⚡ 100% On-Chain Verifiable
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-purple-50 text-purple-800 border border-purple-300 shadow-2xs">
+              🌐 Cross-Device Auto-Sync
+            </span>
+          </div>
+        </div>
+
+        <!-- 2. TAB SWITCHER -->
+        <div class="flex items-center justify-center p-1.5 bg-slate-100 rounded-xl max-w-md mx-auto shadow-inner">
+          <button id="aboutTabBtn" type="button"
+            class="flex-1 py-2 px-4 rounded-lg font-bold text-xs sm:text-sm text-slate-900 bg-white shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 border border-slate-200">
+            <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>About Gigachain</span>
+          </button>
+          <button id="whitepaperTabBtn" type="button"
+            class="flex-1 py-2 px-4 rounded-lg font-bold text-xs sm:text-sm text-slate-500 hover:text-slate-900 transition-all cursor-pointer flex items-center justify-center gap-1.5">
+            <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <span>Official Whitepaper</span>
+          </button>
+        </div>
+
+        <!-- ================================================================
                TAB 1: ABOUT GIGACHAIN
                ================================================================ -->
-          <div id="aboutTabContent" class="space-y-6">
+        <div id="aboutTabContent" class="space-y-6">
 
-            <!-- Mission & Vision -->
-            <div class="p-4 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
-              <div class="flex items-center gap-2.5 mb-2.5">
-                <div
-                  class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-sm">
-                  🚀
-                </div>
-                <h3 class="text-base sm:text-lg font-display font-black text-slate-900">Our Mission &amp; Ecosystem
-                  Vision</h3>
+          <!-- Mission & Vision -->
+          <div class="p-4 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+            <div class="flex items-center gap-2.5 mb-2.5">
+              <div
+                class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-sm">
+                🚀
               </div>
-              <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                <strong>Gigachain Protocol (Chainviora)</strong> was engineered to solve the fundamental flaws of
-                traditional decentralized finance: volatile price swings, impermanent loss, and predatory front-running
-                bots. By establishing a fixed-unit valuation of <strong>$30.00 per GIGA</strong> and an automated,
-                provably fair <strong>Liquidity Matching Queue</strong>, Gigachain enables participants worldwide to
-                engage in transparent crypto trading with guaranteed, predictable returns.
+              <h3 class="text-base sm:text-lg font-display font-black text-slate-900">Our Mission &amp; Ecosystem
+                Vision</h3>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              <strong>Gigachain Protocol (Chainviora)</strong> was engineered to solve the fundamental flaws of
+              traditional decentralized finance: volatile price swings, impermanent loss, and predatory front-running
+              bots. By establishing a fixed-unit valuation of <strong>$30.00 per GIGA</strong> and an automated,
+              provably fair <strong>Liquidity Matching Queue</strong>, Gigachain enables participants worldwide to
+              engage in transparent crypto trading with guaranteed, predictable returns.
+            </p>
+          </div>
+
+          <!-- 3 Core Ecosystem Pillars -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+
+            <!-- Pillar 1 -->
+            <div
+              class="p-4 rounded-xl bg-gradient-to-br from-amber-50/70 to-white border border-amber-200 shadow-xs hover:border-amber-400 transition-colors">
+              <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center mb-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <h4 class="text-sm font-bold text-slate-900">Fixed-Price Economy</h4>
+              <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
+                Every GIGA unit in the 100 Live Pool is pegged strictly at <strong>$30.00 USDT</strong>. Zero
+                speculative dumps, zero slippage, and zero hidden network deductions.
               </p>
             </div>
 
-            <!-- 3 Core Ecosystem Pillars -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-
-              <!-- Pillar 1 -->
-              <div
-                class="p-4 rounded-xl bg-gradient-to-br from-amber-50/70 to-white border border-amber-200 shadow-xs hover:border-amber-400 transition-colors">
-                <div class="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900">Fixed-Price Economy</h4>
-                <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
-                  Every GIGA unit in the 100 Live Pool is pegged strictly at <strong>$30.00 USDT</strong>. Zero
-                  speculative dumps, zero slippage, and zero hidden network deductions.
-                </p>
-              </div>
-
-              <!-- Pillar 2 -->
-              <div
-                class="p-4 rounded-xl bg-gradient-to-br from-emerald-50/70 to-white border border-emerald-200 shadow-xs hover:border-emerald-400 transition-colors">
-                <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                  </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900">Automated Sell Queue</h4>
-                <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
-                  When you purchase 1 GIGA, it queues in the automated sell engine. Once matched across the automated
-                  ecosystem queue, you receive <strong>+$50.00 Profit</strong> straight into your withdrawable vault.
-                </p>
-              </div>
-
-              <!-- Pillar 3 -->
-              <div
-                class="p-4 rounded-xl bg-gradient-to-br from-blue-50/70 to-white border border-blue-200 shadow-xs hover:border-blue-400 transition-colors">
-                <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                  </svg>
-                </div>
-                <h4 class="text-sm font-bold text-slate-900">Multi-Chain On/Off Ramp</h4>
-                <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
-                  Supports <strong>USDT (BEP-20)</strong>, <strong>USDT (TRC-20)</strong>, <strong>SOL</strong>,
-                  <strong>BTC</strong>, and <strong>ETH</strong> with unique automated deposit addresses and instant
-                  withdrawal payouts.
-                </p>
-              </div>
-
-            </div>
-
-            <!-- How It Works (Step by Step) -->
-            <div class="p-4 sm:p-6 rounded-2xl bg-slate-50/80 border border-slate-200">
-              <h3 class="text-sm sm:text-base font-display font-black text-slate-900 mb-4 flex items-center gap-2">
-                <span>🔄</span> How the GIGACHAIN User Lifecycle Works
-              </h3>
-              <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
-
-                <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                  <span
-                    class="w-6 h-6 rounded-full bg-amber-500 text-white font-black text-xs flex items-center justify-center mb-2">1</span>
-                  <h5 class="text-xs font-bold text-slate-900">Deposit USDT</h5>
-                  <p class="text-[11px] text-slate-500 mt-1">Send funds via BEP-20 / TRC-20 to your dedicated deposit
-                    vault address.</p>
-                </div>
-
-                <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                  <span
-                    class="w-6 h-6 rounded-full bg-blue-500 text-white font-black text-xs flex items-center justify-center mb-2">2</span>
-                  <h5 class="text-xs font-bold text-slate-900">Buy 1 GIGA</h5>
-                  <p class="text-[11px] text-slate-500 mt-1">Pick any row in the 100 Live Pool for $30.00. Automatic
-                    balance deduction.</p>
-                </div>
-
-                <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                  <span
-                    class="w-6 h-6 rounded-full bg-purple-500 text-white font-black text-xs flex items-center justify-center mb-2">3</span>
-                  <h5 class="text-xs font-bold text-slate-900">Sell Queue Match</h5>
-                  <p class="text-[11px] text-slate-500 mt-1">Your order enters the Sell Queue. Network processes
-                    automated queue matching.</p>
-                </div>
-
-                <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
-                  <span
-                    class="w-6 h-6 rounded-full bg-emerald-500 text-white font-black text-xs flex items-center justify-center mb-2">4</span>
-                  <h5 class="text-xs font-bold text-slate-900">+$50 Realized Profit</h5>
-                  <p class="text-[11px] text-slate-500 mt-1">Receive +$50.00 directly to withdrawable vault. Withdraw
-                    to Web3 wallet anytime!</p>
-                </div>
-
-              </div>
-            </div>
-
-            <!-- Referral Bonus Highlights -->
+            <!-- Pillar 2 -->
             <div
-              class="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-300 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div class="flex items-center gap-3 text-center sm:text-left">
-                <div
-                  class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl shrink-0">
-                  🎁
-                </div>
-                <div>
-                  <h4 class="text-sm font-black text-slate-900">$5.00 Instant Referral Program</h4>
-                  <p class="text-xs text-slate-600 mt-0.5">Invite friends with your personal referral link. Whenever an
-                    invited member deposits $30 or more, you receive <strong>+$5.00 USDT</strong> instantly!</p>
-                </div>
+              class="p-4 rounded-xl bg-gradient-to-br from-emerald-50/70 to-white border border-emerald-200 shadow-xs hover:border-emerald-400 transition-colors">
+              <div class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                </svg>
               </div>
-              <button type="button"
-                onclick="if (window.switchDashboardTab) window.switchDashboardTab('home'); setTimeout(function(){ document.getElementById('invitedCardBtn')?.click(); }, 80);"
-                class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer">
-                View My Referrals
-              </button>
+              <h4 class="text-sm font-bold text-slate-900">Automated Sell Queue</h4>
+              <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
+                When you purchase 1 GIGA, it queues in the automated sell engine. Once matched across the automated
+                ecosystem queue, you receive <strong>+$50.00 Profit</strong> straight into your withdrawable vault.
+              </p>
+            </div>
+
+            <!-- Pillar 3 -->
+            <div
+              class="p-4 rounded-xl bg-gradient-to-br from-blue-50/70 to-white border border-blue-200 shadow-xs hover:border-blue-400 transition-colors">
+              <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center mb-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                </svg>
+              </div>
+              <h4 class="text-sm font-bold text-slate-900">Multi-Chain On/Off Ramp</h4>
+              <p class="text-[11px] sm:text-xs text-slate-600 mt-1 leading-relaxed">
+                Supports <strong>USDT (BEP-20)</strong>, <strong>USDT (TRC-20)</strong>, <strong>SOL</strong>,
+                <strong>BTC</strong>, and <strong>ETH</strong> with unique automated deposit addresses and instant
+                withdrawal payouts.
+              </p>
             </div>
 
           </div>
 
-          <!-- ================================================================
+          <!-- How It Works (Step by Step) -->
+          <div class="p-4 sm:p-6 rounded-2xl bg-slate-50/80 border border-slate-200">
+            <h3 class="text-sm sm:text-base font-display font-black text-slate-900 mb-4 flex items-center gap-2">
+              <span>🔄</span> How the GIGACHAIN User Lifecycle Works
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+
+              <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
+                <span
+                  class="w-6 h-6 rounded-full bg-amber-500 text-white font-black text-xs flex items-center justify-center mb-2">1</span>
+                <h5 class="text-xs font-bold text-slate-900">Deposit USDT</h5>
+                <p class="text-[11px] text-slate-500 mt-1">Send funds via BEP-20 / TRC-20 to your dedicated deposit
+                  vault address.</p>
+              </div>
+
+              <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
+                <span
+                  class="w-6 h-6 rounded-full bg-blue-500 text-white font-black text-xs flex items-center justify-center mb-2">2</span>
+                <h5 class="text-xs font-bold text-slate-900">Buy 1 GIGA</h5>
+                <p class="text-[11px] text-slate-500 mt-1">Pick any row in the 100 Live Pool for $30.00. Automatic
+                  balance deduction.</p>
+              </div>
+
+              <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
+                <span
+                  class="w-6 h-6 rounded-full bg-purple-500 text-white font-black text-xs flex items-center justify-center mb-2">3</span>
+                <h5 class="text-xs font-bold text-slate-900">Sell Queue Match</h5>
+                <p class="text-[11px] text-slate-500 mt-1">Your order enters the Sell Queue. Network processes
+                  automated queue matching.</p>
+              </div>
+
+              <div class="p-3 bg-white rounded-xl border border-slate-200 shadow-2xs">
+                <span
+                  class="w-6 h-6 rounded-full bg-emerald-500 text-white font-black text-xs flex items-center justify-center mb-2">4</span>
+                <h5 class="text-xs font-bold text-slate-900">+$50 Realized Profit</h5>
+                <p class="text-[11px] text-slate-500 mt-1">Receive +$50.00 directly to withdrawable vault. Withdraw
+                  to Web3 wallet anytime!</p>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- Referral Bonus Highlights -->
+          <div
+            class="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-300 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-3 text-center sm:text-left">
+              <div
+                class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl shrink-0">
+                🎁
+              </div>
+              <div>
+                <h4 class="text-sm font-black text-slate-900">$5.00 Instant Referral Program</h4>
+                <p class="text-xs text-slate-600 mt-0.5">Invite friends with your personal referral link. Whenever an
+                  invited member deposits $30 or more, you receive <strong>+$5.00 USDT</strong> instantly!</p>
+              </div>
+            </div>
+            <button type="button"
+              onclick="if (window.switchDashboardTab) window.switchDashboardTab('home'); setTimeout(function(){ document.getElementById('invitedCardBtn')?.click(); }, 80);"
+              class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer">
+              View My Referrals
+            </button>
+          </div>
+
+        </div>
+
+        <!-- ================================================================
                TAB 2: OFFICIAL WHITEPAPER & ARCHITECTURE SPECIFICATION
                ================================================================ -->
-          <div id="whitepaperTabContent" class="space-y-6 hidden">
+        <div id="whitepaperTabContent" class="space-y-6 hidden">
 
-            <!-- Document Meta Header -->
+          <!-- Document Meta Header -->
+          <div
+            class="p-4 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
+            <div>
+              <span class="text-[10px] font-mono tracking-widest uppercase text-amber-400 font-bold">Whitepaper
+                Specification</span>
+              <h3 class="text-base sm:text-lg font-display font-black text-white mt-0.5">Gigachain Protocol Technical
+                Whitepaper v2.4</h3>
+              <p class="text-[11px] text-slate-400 font-mono mt-0.5">Algorithmic Queue Equilibrium &amp; Autonomous
+                Liquidity Settlement</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span
+                class="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono text-[11px] font-bold">
+                Hash: 0x9c4e...8f1a
+              </span>
+            </div>
+          </div>
+
+          <!-- WHITEPAPER SLIDES CAROUSEL — 4 Premium v2.4 Images -->
+          <div class="rounded-2xl overflow-hidden border border-amber-500/30 shadow-2xl bg-slate-950"
+            style="box-shadow: 0 0 0 1px rgba(212,175,55,0.15), 0 24px 64px rgba(0,0,0,0.6);">
+            <!-- Slide header -->
             <div
-              class="p-4 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-              <div>
-                <span class="text-[10px] font-mono tracking-widest uppercase text-amber-400 font-bold">Whitepaper
-                  Specification</span>
-                <h3 class="text-base sm:text-lg font-display font-black text-white mt-0.5">Gigachain Protocol Technical
-                  Whitepaper v2.4</h3>
-                <p class="text-[11px] text-slate-400 font-mono mt-0.5">Algorithmic Queue Equilibrium &amp; Autonomous
-                  Liquidity Settlement</p>
+              class="flex items-center justify-between px-4 py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-amber-500/20">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span class="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-widest">Official
+                  Whitepaper Slides</span>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <span
-                  class="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono text-[11px] font-bold">
-                  Hash: 0x9c4e...8f1a
-                </span>
-              </div>
+              <span
+                class="text-[10px] font-mono text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/30">v2.4
+                • 4 Slides</span>
             </div>
 
-            <!-- WHITEPAPER SLIDES CAROUSEL — 4 Premium v2.4 Images -->
-            <div class="rounded-2xl overflow-hidden border border-amber-500/30 shadow-2xl bg-slate-950" style="box-shadow: 0 0 0 1px rgba(212,175,55,0.15), 0 24px 64px rgba(0,0,0,0.6);">
-              <!-- Slide header -->
-              <div class="flex items-center justify-between px-4 py-2.5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border-b border-amber-500/20">
-                <div class="flex items-center gap-2">
-                  <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                  <span class="text-[10px] font-mono font-bold text-amber-400 uppercase tracking-widest">Official Whitepaper Slides</span>
-                </div>
-                <span class="text-[10px] font-mono text-emerald-400 font-bold bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/30">v2.4 • 4 Slides</span>
-              </div>
-
-              <!-- Slides viewport -->
-              <div class="relative w-full" style="aspect-ratio: 16/9; background: #060a14;">
-                <!-- Slides -->
-                <div id="wpSlideTrack" class="flex h-full transition-transform duration-500 ease-in-out" style="width: 400%;">
-                  <div class="flex-shrink-0 h-full" style="width: 25%;">
-                    <img id="wpSlide1" src="assets/wp-slide-1.jpg" alt="GigaChain Whitepaper v2.4 – Cover" class="w-full h-full object-contain select-none" draggable="false" loading="eager" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
-                    <div class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
-                      <div class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">📄</div>
-                      <p class="text-xs text-slate-400 font-mono">Slide 01 — Cover</p>
-                    </div>
-                  </div>
-                  <div class="flex-shrink-0 h-full" style="width: 25%;">
-                    <img id="wpSlide2" src="assets/wp-slide-2.jpg" alt="GigaChain Whitepaper v2.4 – Introduction" class="w-full h-full object-contain select-none" draggable="false" loading="eager" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
-                    <div class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
-                      <div class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">📋</div>
-                      <p class="text-xs text-slate-400 font-mono">Slide 02 — Introduction</p>
-                    </div>
-                  </div>
-                  <div class="flex-shrink-0 h-full" style="width: 25%;">
-                    <img id="wpSlide3" src="assets/wp-slide-3.jpg" alt="GigaChain Whitepaper v2.4 – Overview" class="w-full h-full object-contain select-none" draggable="false" loading="eager" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
-                    <div class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
-                      <div class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">🌐</div>
-                      <p class="text-xs text-slate-400 font-mono">Slide 03 — Overview</p>
-                    </div>
-                  </div>
-                  <div class="flex-shrink-0 h-full" style="width: 25%;">
-                    <img id="wpSlide4" src="assets/wp-slide-4.svg" alt="GigaChain Whitepaper v2.4 – Buy & Sell Program" class="w-full h-full object-contain select-none" draggable="false" loading="eager" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
-                    <div class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
-                      <div class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">💰</div>
-                      <p class="text-xs text-slate-400 font-mono">Slide 04 — Buy &amp; Sell Program</p>
-                    </div>
+            <!-- Slides viewport -->
+            <div class="relative w-full" style="aspect-ratio: 16/9; background: #060a14;">
+              <!-- Slides -->
+              <div id="wpSlideTrack" class="flex h-full transition-transform duration-500 ease-in-out"
+                style="width: 400%;">
+                <div class="flex-shrink-0 h-full" style="width: 25%;">
+                  <img id="wpSlide1" src="assets/wp-slide-1.jpg" alt="GigaChain Whitepaper v2.4 – Cover"
+                    class="w-full h-full object-contain select-none" draggable="false" loading="eager"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+                  <div
+                    class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
+                    <div
+                      class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">
+                      📄</div>
+                    <p class="text-xs text-slate-400 font-mono">Slide 01 — Cover</p>
                   </div>
                 </div>
-
-                <!-- Prev / Next buttons -->
-                <button id="wpPrevBtn" onclick="wpSlideNav(-1)" type="button" class="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer z-10 transition-all duration-200" style="background: rgba(10,14,26,0.85); border: 1.5px solid rgba(212,175,55,0.5);" aria-label="Previous slide">
-                  <svg width="16" height="16" fill="none" stroke="#D4AF37" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
-                </button>
-                <button id="wpNextBtn" onclick="wpSlideNav(1)" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer z-10 transition-all duration-200" style="background: rgba(10,14,26,0.85); border: 1.5px solid rgba(212,175,55,0.5);" aria-label="Next slide">
-                  <svg width="16" height="16" fill="none" stroke="#D4AF37" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                </button>
-
-                <!-- Slide counter -->
-                <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
-                  <button onclick="wpSlideTo(0)" class="wp-dot w-6 h-1.5 rounded-full transition-all duration-300" style="background:#D4AF37;" aria-label="Slide 1"></button>
-                  <button onclick="wpSlideTo(1)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300" style="background:rgba(212,175,55,0.3);" aria-label="Slide 2"></button>
-                  <button onclick="wpSlideTo(2)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300" style="background:rgba(212,175,55,0.3);" aria-label="Slide 3"></button>
-                  <button onclick="wpSlideTo(3)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300" style="background:rgba(212,175,55,0.3);" aria-label="Slide 4"></button>
+                <div class="flex-shrink-0 h-full" style="width: 25%;">
+                  <img id="wpSlide2" src="assets/wp-slide-2.jpg" alt="GigaChain Whitepaper v2.4 – Introduction"
+                    class="w-full h-full object-contain select-none" draggable="false" loading="eager"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+                  <div
+                    class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
+                    <div
+                      class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">
+                      📋</div>
+                    <p class="text-xs text-slate-400 font-mono">Slide 02 — Introduction</p>
+                  </div>
                 </div>
-
-                <!-- Slide number badge -->
-                <div id="wpSlideNumBadge" class="absolute top-3 right-3 z-10 font-mono text-[11px] font-bold text-amber-400 bg-black/60 px-2 py-0.5 rounded border border-amber-400/30">01 / 04</div>
+                <div class="flex-shrink-0 h-full" style="width: 25%;">
+                  <img id="wpSlide3" src="assets/wp-slide-3.jpg" alt="GigaChain Whitepaper v2.4 – Overview"
+                    class="w-full h-full object-contain select-none" draggable="false" loading="eager"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+                  <div
+                    class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
+                    <div
+                      class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">
+                      🌐</div>
+                    <p class="text-xs text-slate-400 font-mono">Slide 03 — Overview</p>
+                  </div>
+                </div>
+                <div class="flex-shrink-0 h-full" style="width: 25%;">
+                  <img id="wpSlide4" src="assets/wp-slide-4.svg" alt="GigaChain Whitepaper v2.4 – Buy & Sell Program"
+                    class="w-full h-full object-contain select-none" draggable="false" loading="eager"
+                    onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
+                  <div
+                    class="hidden w-full h-full items-center justify-center flex-col gap-3 bg-gradient-to-br from-slate-900 to-slate-950">
+                    <div
+                      class="w-14 h-14 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center text-2xl">
+                      💰</div>
+                    <p class="text-xs text-slate-400 font-mono">Slide 04 — Buy &amp; Sell Program</p>
+                  </div>
+                </div>
               </div>
 
-              <!-- Thumbnail strip -->
-              <div class="flex gap-1.5 p-2.5 bg-slate-900 border-t border-slate-800">
-                <button onclick="wpSlideTo(0)" id="wpThumb0" class="flex-1 rounded-lg overflow-hidden border-2 border-amber-400 opacity-100 transition-all duration-200 cursor-pointer" style="aspect-ratio:16/9;" aria-label="Go to slide 1">
-                  <img src="assets/wp-slide-1.jpg" alt="" class="w-full h-full object-cover" draggable="false" onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
-                </button>
-                <button onclick="wpSlideTo(1)" id="wpThumb1" class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer" style="aspect-ratio:16/9;" aria-label="Go to slide 2">
-                  <img src="assets/wp-slide-2.jpg" alt="" class="w-full h-full object-cover" draggable="false" onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
-                </button>
-                <button onclick="wpSlideTo(2)" id="wpThumb2" class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer" style="aspect-ratio:16/9;" aria-label="Go to slide 3">
-                  <img src="assets/wp-slide-3.jpg" alt="" class="w-full h-full object-cover" draggable="false" onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
-                </button>
-                <button onclick="wpSlideTo(3)" id="wpThumb3" class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer" style="aspect-ratio:16/9;" aria-label="Go to slide 4">
-                  <img src="assets/wp-slide-4.svg" alt="" class="w-full h-full object-cover" draggable="false" onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
-                </button>
+              <!-- Prev / Next buttons -->
+              <button id="wpPrevBtn" onclick="wpSlideNav(-1)" type="button"
+                class="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer z-10 transition-all duration-200"
+                style="background: rgba(10,14,26,0.85); border: 1.5px solid rgba(212,175,55,0.5);"
+                aria-label="Previous slide">
+                <svg width="16" height="16" fill="none" stroke="#D4AF37" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+              <button id="wpNextBtn" onclick="wpSlideNav(1)" type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full flex items-center justify-center cursor-pointer z-10 transition-all duration-200"
+                style="background: rgba(10,14,26,0.85); border: 1.5px solid rgba(212,175,55,0.5);"
+                aria-label="Next slide">
+                <svg width="16" height="16" fill="none" stroke="#D4AF37" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+
+              <!-- Slide counter -->
+              <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
+                <button onclick="wpSlideTo(0)" class="wp-dot w-6 h-1.5 rounded-full transition-all duration-300"
+                  style="background:#D4AF37;" aria-label="Slide 1"></button>
+                <button onclick="wpSlideTo(1)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300"
+                  style="background:rgba(212,175,55,0.3);" aria-label="Slide 2"></button>
+                <button onclick="wpSlideTo(2)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300"
+                  style="background:rgba(212,175,55,0.3);" aria-label="Slide 3"></button>
+                <button onclick="wpSlideTo(3)" class="wp-dot w-2 h-1.5 rounded-full transition-all duration-300"
+                  style="background:rgba(212,175,55,0.3);" aria-label="Slide 4"></button>
               </div>
+
+              <!-- Slide number badge -->
+              <div id="wpSlideNumBadge"
+                class="absolute top-3 right-3 z-10 font-mono text-[11px] font-bold text-amber-400 bg-black/60 px-2 py-0.5 rounded border border-amber-400/30">
+                01 / 04</div>
             </div>
 
-            <!-- Whitepaper Slide JS Controller -->
-            <script>
-              (function() {
+            <!-- Thumbnail strip -->
+            <div class="flex gap-1.5 p-2.5 bg-slate-900 border-t border-slate-800">
+              <button onclick="wpSlideTo(0)" id="wpThumb0"
+                class="flex-1 rounded-lg overflow-hidden border-2 border-amber-400 opacity-100 transition-all duration-200 cursor-pointer"
+                style="aspect-ratio:16/9;" aria-label="Go to slide 1">
+                <img src="assets/wp-slide-1.jpg" alt="" class="w-full h-full object-cover" draggable="false"
+                  onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
+              </button>
+              <button onclick="wpSlideTo(1)" id="wpThumb1"
+                class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer"
+                style="aspect-ratio:16/9;" aria-label="Go to slide 2">
+                <img src="assets/wp-slide-2.jpg" alt="" class="w-full h-full object-cover" draggable="false"
+                  onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
+              </button>
+              <button onclick="wpSlideTo(2)" id="wpThumb2"
+                class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer"
+                style="aspect-ratio:16/9;" aria-label="Go to slide 3">
+                <img src="assets/wp-slide-3.jpg" alt="" class="w-full h-full object-cover" draggable="false"
+                  onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
+              </button>
+              <button onclick="wpSlideTo(3)" id="wpThumb3"
+                class="flex-1 rounded-lg overflow-hidden border-2 border-transparent opacity-50 hover:opacity-80 transition-all duration-200 cursor-pointer"
+                style="aspect-ratio:16/9;" aria-label="Go to slide 4">
+                <img src="assets/wp-slide-4.svg" alt="" class="w-full h-full object-cover" draggable="false"
+                  onerror="this.parentElement.style.background='#1e293b';this.style.display='none'" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Whitepaper Slide JS Controller -->
+          <script>
+               (function() {
                 var wpCurrent = 0;
                 var wpTotal = 4;
-                window.wpSlideTo = function(idx) {
+                window.wpSlideT o = function(idx) {
                   wpCurrent = ((idx % wpTotal) + wpTotal) % wpTotal;
                   var track = document.getElementById('wpSlideTrack');
                   if (track) track.style.transform = 'translateX(-' + (wpCurrent * 25) + '%)';
                   var badge = document.getElementById('wpSlideNumBadge');
-                  if (badge) badge.textContent = String(wpCurrent + 1).padStart(2,'0') + ' / 0' + wpTotal;
+                  if (badge) badge.textContent = String(wpCurrent + 1) .padStart(2,'0') + ' / 0' + wpTotal;
                   var dots = document.querySelectorAll('.wp-dot');
-                  dots.forEach(function(d, i) {
+                  dots.forE ach(function(d, i) {
                     d.style.background = i === wpCurrent ? '#D4AF37' : 'rgba(212,175,55,0.3)';
                     d.style.width = i === wpCurrent ? '24px' : '8px';
                   });
@@ -1151,227 +1268,231 @@
                     }
                   }
                 };
-                window.wpSlideNav = function(dir) { window.wpSlideTo(wpCurrent + dir); };
+                window.wpSlideNa v = function(dir) { window.wpSlideTo(wpCurrent + dir); };
                 // Auto-advance every 5 seconds
-                setInterval(function() { window.wpSlideNav(1); }, 5000);
-              })();
-            </script>
+                setInter val(function() { window.wpSlideNav(1); }, 5000);
+                  </script>
 
-            <!-- VISUAL ARCHITECTURE FLOWCHART / DIAGRAM ("image mein dikhna chahiye") -->
-            <div
-              class="p-4 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-white border border-slate-800 shadow-xl overflow-hidden relative">
-              <div class="text-center max-w-xl mx-auto mb-6">
-                <span
-                  class="text-[10px] uppercase font-mono tracking-widest text-amber-400 font-bold px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/20">
-                  Visual Architecture
-                </span>
-                <h4 class="text-base sm:text-xl font-display font-black mt-2 text-white">
-                  The GIGACHAIN Autonomous Settlement Engine
-                </h4>
-                <p class="text-xs text-slate-400 mt-1">
-                  End-to-end cryptographic transaction lifecycle from initial deposit to guaranteed queue payout.
-                </p>
-              </div>
-
-              <!-- Interactive Flowchart Diagram -->
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 relative z-10">
-
-                <!-- Step 1: Inflow -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-amber-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-amber-400">STAGE 01</span>
-                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center font-black text-xs mb-2">
-                    📥
-                  </div>
-                  <h5 class="text-xs font-bold text-white">Multi-Chain Vault Deposit</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">User deposits USDT (BEP-20 / TRC-20) to isolated cold vault
-                    with automated block confirmation.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                    <span>✓</span> Non-Custodial Multi-Sig
-                  </div>
-                </div>
-
-                <!-- Step 2: Pool Rotation -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-blue-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-blue-400">STAGE 02</span>
-                    <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-300 flex items-center justify-center font-black text-xs mb-2">
-                    🔄
-                  </div>
-                  <h5 class="text-xs font-bold text-white">100 GIGA Micro-Pool</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">User acquires 1 GIGA at fixed $30.00 unit valuation.
-                    Purchased unit randomizes into dynamic rotation.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-blue-400 flex items-center gap-1">
-                    <span>✓</span> Zero Slippage Peg
-                  </div>
-                </div>
-
-                <!-- Step 3: Sell Queue -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-purple-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-purple-400">STAGE 03</span>
-                    <span class="w-2 h-2 rounded-full bg-purple-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-300 flex items-center justify-center font-black text-xs mb-2">
-                    ⏳
-                  </div>
-                  <h5 class="text-xs font-bold text-white">Automated Sell Queue</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">Purchased GIGA transitions to personal FIFO Sell Queue
-                    (#SELL-ID) awaiting network buyer fulfillment.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-purple-400 flex items-center gap-1">
-                    <span>✓</span> FIFO Order Priority
-                  </div>
-                </div>
-
-                <!-- Step 4: Matching Engine -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-pink-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-pink-400">STAGE 04</span>
-                    <span class="w-2 h-2 rounded-full bg-pink-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-300 flex items-center justify-center font-black text-xs mb-2">
-                    ⚡
-                  </div>
-                  <h5 class="text-xs font-bold text-white">Algorithmic Matching Engine</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">Network volume automatically settles queue positions based
-                    on autonomous protocol liquidity balancing.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-pink-400 flex items-center gap-1">
-                    <span>✓</span> Algorithmic Parity
-                  </div>
-                </div>
-
-                <!-- Step 5: Profit Settlement -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-emerald-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-emerald-400">STAGE 05</span>
-                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-black text-xs mb-2">
-                    💰
-                  </div>
-                  <h5 class="text-xs font-bold text-white">+$50.00 Profit Credited</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">Smart contract executes payout: +$50.00 Profit added
-                    directly to user's withdrawable USDT balance.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-emerald-400 flex items-center gap-1">
-                    <span>✓</span> Instant Settlement
-                  </div>
-                </div>
-
-                <!-- Step 6: Payout -->
-                <div class="p-3.5 rounded-xl bg-slate-800/80 border border-teal-500/40 relative">
-                  <div class="flex items-center justify-between mb-2">
-                    <span class="text-[10px] font-mono font-bold text-teal-400">STAGE 06</span>
-                    <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
-                  </div>
-                  <div
-                    class="w-8 h-8 rounded-lg bg-teal-500/20 text-teal-300 flex items-center justify-center font-black text-xs mb-2">
-                    🚀
-                  </div>
-                  <h5 class="text-xs font-bold text-white">Instant Wallet Withdrawal</h5>
-                  <p class="text-[11px] text-slate-400 mt-1">User requests withdrawal with secure Email OTP. Your withdrawal will be approved within 24 hours, and funds dispatch on-chain to your private Web3 wallet address.</p>
-                  <div
-                    class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-teal-400 flex items-center gap-1">
-                    <span>✓</span> Approved Within 24 Hours
-                  </div>
-                </div>
-
-              </div>
-
-              <!-- Registered Office Address Box -->
-              <div class="mt-4 p-3.5 sm:p-4 rounded-xl bg-slate-800/90 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div class="flex items-center gap-3">
-                  <div class="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center text-base shrink-0">
-                    📍
-                  </div>
-                  <div>
-                    <div class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400">Address</div>
-                    <div class="text-xs sm:text-sm font-bold text-white mt-0.5">Street South, Lethbridge, Alberta, Canada</div>
-                  </div>
-                </div>
-                <span class="self-start sm:self-auto px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
-                  ✓ Verified Location
-                </span>
-              </div>
-            </div>
-
-
-            <!-- Mathematical Equilibrium Model -->
-            <div class="p-4 sm:p-6 rounded-2xl bg-amber-50/60 border border-amber-200">
-              <h4 class="text-sm sm:text-base font-display font-black text-slate-900 mb-2 flex items-center gap-2">
-                <span>📐</span> Mathematical Proof of Queue Equilibrium
+          <!-- VISUAL ARCHITECTURE FLOWCHART / DIAGRAM ("image mein dikhna chahiye") -->
+          <div
+            class="p-4 sm:p-6 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 text-white border border-slate-800 shadow-xl overflow-hidden relative">
+            <div class="text-center max-w-xl mx-auto mb-6">
+              <span
+                class="text-[10px] uppercase font-mono tracking-widest text-amber-400 font-bold px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/20">
+                Visual Architecture
+              </span>
+              <h4 class="text-base sm:text-xl font-display font-black mt-2 text-white">
+                The GIGACHAIN Autonomous Settlement Engine
               </h4>
-              <p class="text-xs text-slate-600 leading-relaxed">
-                The Gigachain matching mechanism operates on an autonomous liquidity balance equation:
-              </p>
-              <div
-                class="my-3 p-3 rounded-xl bg-white border border-amber-300 font-mono text-center text-xs sm:text-sm font-black text-slate-800 shadow-2xs">
-                Settlement Payout = Inflow Capital - Protocol Treasury Reserve = $50.00 Net Realized Profit
-              </div>
-              <p class="text-xs text-slate-600 leading-relaxed">
-                The protocol distributes <strong>$50.00</strong> realized earnings to the completed queue position while
-                retaining institutional treasury liquidity reserves, referral incentives, and multi-sig vault insurance.
-                This guarantees continuous over-collateralization with zero deficit.
+              <p class="text-xs text-slate-400 mt-1">
+                End-to-end cryptographic transaction lifecycle from initial deposit to guaranteed queue payout.
               </p>
             </div>
 
-            <!-- Strategic Roadmap -->
-            <div class="p-4 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
-              <h4 class="text-sm sm:text-base font-display font-black text-slate-900 mb-3 flex items-center gap-2">
-                <span>🗺️</span> Strategic Roadmap Milestones
-              </h4>
-              <div class="space-y-2.5">
+            <!-- Interactive Flowchart Diagram -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 relative z-10">
+
+              <!-- Step 1: Inflow -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-amber-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-amber-400">STAGE 01</span>
+                  <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                </div>
                 <div
-                  class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
-                  <div>
-                    <span class="text-[10px] font-bold text-emerald-700 uppercase">Phase 1 • Complete</span>
-                    <h6 class="text-xs font-bold text-slate-900">Genesis Architecture &amp; CertiK/Hacken Audits</h6>
-                  </div>
-                  <span
-                    class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]">Verified</span>
+                  class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center font-black text-xs mb-2">
+                  📥
                 </div>
-                <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-300 flex items-center justify-between">
-                  <div>
-                    <span class="text-[10px] font-bold text-amber-700 uppercase">Phase 2 • In Progress</span>
-                    <h6 class="text-xs font-bold text-slate-900">Mainnet 2.0, Multi-Chain Gateway &amp; Tier-1 CEX
-                      Listings</h6>
-                  </div>
-                  <span
-                    class="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 font-bold text-[10px] animate-pulse">Active</span>
-                </div>
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                  <div>
-                    <span class="text-[10px] font-bold text-slate-500 uppercase">Phase 3 • Upcoming</span>
-                    <h6 class="text-xs font-bold text-slate-700">AI-Powered Liquidity Engine &amp; Cross-Chain Bridge
-                    </h6>
-                  </div>
-                  <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px]">Q3 2026</span>
-                </div>
-                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-                  <div>
-                    <span class="text-[10px] font-bold text-slate-500 uppercase">Phase 4 • Future</span>
-                    <h6 class="text-xs font-bold text-slate-700">Full Sovereign L1 Substrate &amp; Global DAO Governance
-                    </h6>
-                  </div>
-                  <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px]">Q4 2026</span>
+                <h5 class="text-xs font-bold text-white">Multi-Chain Vault Deposit</h5>
+                <p class="text-[11px] text-slate-400 mt-1">User deposits USDT (BEP-20 / TRC-20) to isolated cold vault
+                  with automated block confirmation.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                  <span>✓</span> Non-Custodial Multi-Sig
                 </div>
               </div>
+
+              <!-- Step 2: Pool Rotation -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-blue-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-blue-400">STAGE 02</span>
+                  <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+                </div>
+                <div
+                  class="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-300 flex items-center justify-center font-black text-xs mb-2">
+                  🔄
+                </div>
+                <h5 class="text-xs font-bold text-white">100 GIGA Micro-Pool</h5>
+                <p class="text-[11px] text-slate-400 mt-1">User acquires 1 GIGA at fixed $30.00 unit valuation.
+                  Purchased unit randomizes into dynamic rotation.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-blue-400 flex items-center gap-1">
+                  <span>✓</span> Zero Slippage Peg
+                </div>
+              </div>
+
+              <!-- Step 3: Sell Queue -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-purple-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-purple-400">STAGE 03</span>
+                  <span class="w-2 h-2 rounded-full bg-purple-400 animate-pulse"></span>
+                </div>
+                <div
+                  class="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-300 flex items-center justify-center font-black text-xs mb-2">
+                  ⏳
+                </div>
+                <h5 class="text-xs font-bold text-white">Automated Sell Queue</h5>
+                <p class="text-[11px] text-slate-400 mt-1">Purchased GIGA transitions to personal FIFO Sell Queue
+                  (#SELL-ID) awaiting network buyer fulfillment.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-purple-400 flex items-center gap-1">
+                  <span>✓</span> FIFO Order Priority
+                </div>
+              </div>
+
+              <!-- Step 4: Matching Engine -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-pink-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-pink-400">STAGE 04</span>
+                  <span class="w-2 h-2 rounded-full bg-pink-400 animate-pulse"></span>
+                </div>
+                <div
+                  class="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-300 flex items-center justify-center font-black text-xs mb-2">
+                  ⚡
+                </div>
+                <h5 class="text-xs font-bold text-white">Algorithmic Matching Engine</h5>
+                <p class="text-[11px] text-slate-400 mt-1">Network volume automatically settles queue positions based
+                  on autonomous protocol liquidity balancing.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-pink-400 flex items-center gap-1">
+                  <span>✓</span> Algorithmic Parity
+                </div>
+              </div>
+
+              <!-- Step 5: Profit Settlement -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-emerald-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-emerald-400">STAGE 05</span>
+                  <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                </div>
+                <div
+                  class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-black text-xs mb-2">
+                  💰
+                </div>
+                <h5 class="text-xs font-bold text-white">+$50.00 Profit Credited</h5>
+                <p class="text-[11px] text-slate-400 mt-1">Smart contract executes payout: +$50.00 Profit added
+                  directly to user's withdrawable USDT balance.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                  <span>✓</span> Instant Settlement
+                </div>
+              </div>
+
+              <!-- Step 6: Payout -->
+              <div class="p-3.5 rounded-xl bg-slate-800/80 border border-teal-500/40 relative">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[10px] font-mono font-bold text-teal-400">STAGE 06</span>
+                  <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
+                </div>
+                <div
+                  class="w-8 h-8 rounded-lg bg-teal-500/20 text-teal-300 flex items-center justify-center font-black text-xs mb-2">
+                  🚀
+                </div>
+                <h5 class="text-xs font-bold text-white">Instant Wallet Withdrawal</h5>
+                <p class="text-[11px] text-slate-400 mt-1">User requests withdrawal with secure Email OTP. Your
+                  withdrawal will be approved within 24 hours, and funds dispatch on-chain to your private Web3 wallet
+                  address.</p>
+                <div
+                  class="mt-2.5 pt-2 border-t border-slate-700/60 text-[10px] font-mono text-teal-400 flex items-center gap-1">
+                  <span>✓</span> Approved Within 24 Hours
+                </div>
+              </div>
+
             </div>
 
+            <!-- Registered Office Address Box -->
+            <div
+              class="mt-4 p-3.5 sm:p-4 rounded-xl bg-slate-800/90 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <div
+                  class="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center text-base shrink-0">
+                  📍
+                </div>
+                <div>
+                  <div class="text-[10px] font-mono font-bold uppercase tracking-widest text-amber-400">Address</div>
+                  <div class="text-xs sm:text-sm font-bold text-white mt-0.5">Street South, Lethbridge, Alberta, Canada
+                  </div>
+                </div>
+              </div>
+              <span
+                class="self-start sm:self-auto px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px] font-bold">
+                ✓ Verified Location
+              </span>
+            </div>
           </div>
+
+
+          <!-- Mathematical Equilibrium Model -->
+          <div class="p-4 sm:p-6 rounded-2xl bg-amber-50/60 border border-amber-200">
+            <h4 class="text-sm sm:text-base font-display font-black text-slate-900 mb-2 flex items-center gap-2">
+              <span>📐</span> Mathematical Proof of Queue Equilibrium
+            </h4>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              The Gigachain matching mechanism operates on an autonomous liquidity balance equation:
+            </p>
+            <div
+              class="my-3 p-3 rounded-xl bg-white border border-amber-300 font-mono text-center text-xs sm:text-sm font-black text-slate-800 shadow-2xs">
+              Settlement Payout = Inflow Capital - Protocol Treasury Reserve = $50.00 Net Realized Profit
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              The protocol distributes <strong>$50.00</strong> realized earnings to the completed queue position while
+              retaining institutional treasury liquidity reserves, referral incentives, and multi-sig vault insurance.
+              This guarantees continuous over-collateralization with zero deficit.
+            </p>
+          </div>
+
+          <!-- Strategic Roadmap -->
+          <div class="p-4 sm:p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+            <h4 class="text-sm sm:text-base font-display font-black text-slate-900 mb-3 flex items-center gap-2">
+              <span>🗺️</span> Strategic Roadmap Milestones
+            </h4>
+            <div class="space-y-2.5">
+              <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold text-emerald-700 uppercase">Phase 1 • Complete</span>
+                  <h6 class="text-xs font-bold text-slate-900">Genesis Architecture &amp; CertiK/Hacken Audits</h6>
+                </div>
+                <span
+                  class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]">Verified</span>
+              </div>
+              <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-300 flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold text-amber-700 uppercase">Phase 2 • In Progress</span>
+                  <h6 class="text-xs font-bold text-slate-900">Mainnet 2.0, Multi-Chain Gateway &amp; Tier-1 CEX
+                    Listings</h6>
+                </div>
+                <span
+                  class="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 font-bold text-[10px] animate-pulse">Active</span>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold text-slate-500 uppercase">Phase 3 • Upcoming</span>
+                  <h6 class="text-xs font-bold text-slate-700">AI-Powered Liquidity Engine &amp; Cross-Chain Bridge
+                  </h6>
+                </div>
+                <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px]">Q3 2026</span>
+              </div>
+              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                <div>
+                  <span class="text-[10px] font-bold text-slate-500 uppercase">Phase 4 • Future</span>
+                  <h6 class="text-xs font-bold text-slate-700">Full Sovereign L1 Substrate &amp; Global DAO Governance
+                  </h6>
+                </div>
+                <span class="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 font-bold text-[10px]">Q4 2026</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
 
         <div class="pt-3 border-t border-slate-100 text-center text-[11px] text-slate-400 font-medium">
           © 2026 GIGACHAIN Foundation. All Rights Reserved.
@@ -1421,19 +1542,20 @@
       </button>
 
       <!-- Tab 4: Assets -->
-      <button type="button" data-nav-tab="assets" onclick="window.switchDashboardTab && window.switchDashboardTab('assets')"
+      <button type="button" data-nav-tab="assets"
+        onclick="window.switchDashboardTab && window.switchDashboardTab('assets')"
         class="bottom-nav-item flex flex-col items-center justify-center gap-0.5 py-2 sm:py-2.5 px-0.5 sm:px-1 cursor-pointer">
         <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round"
             d="M3 7a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
-          <path stroke-linecap="round" stroke-linejoin="round"
-            d="M16 12h5m-3 0a1 1 0 11-2 0 1 1 0 012 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16 12h5m-3 0a1 1 0 11-2 0 1 1 0 012 0z" />
         </svg>
         <span class="text-[10px] sm:text-xs font-bold tracking-tight whitespace-nowrap">Assets</span>
       </button>
 
       <!-- Tab 5: About -->
-      <button type="button" data-nav-tab="about" onclick="window.switchDashboardTab && window.switchDashboardTab('about')"
+      <button type="button" data-nav-tab="about"
+        onclick="window.switchDashboardTab && window.switchDashboardTab('about')"
         class="bottom-nav-item flex flex-col items-center justify-center gap-0.5 py-2 sm:py-2.5 px-0.5 sm:px-1 cursor-pointer">
         <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round"
@@ -1523,20 +1645,29 @@
               </div>
               <ul class="space-y-2 text-[11px] text-slate-700 leading-snug">
                 <li class="flex items-start gap-2">
-                  <span class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                  <span><strong>Correct Network:</strong> Transfer only USDT on the selected network (<strong class="text-amber-900">BEP20 / BNB Chain</strong>). Sending on a wrong network will result in permanent loss of funds.</span>
+                  <span
+                    class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+                  <span><strong>Correct Network:</strong> Transfer only USDT on the selected network (<strong
+                      class="text-amber-900">BEP20 / BNB Chain</strong>). Sending on a wrong network will result in
+                    permanent loss of funds.</span>
                 </li>
                 <li class="flex items-start gap-2">
-                  <span class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-                  <span><strong>Minimum Deposit:</strong> The minimum deposit is <strong>$10.00 USDT</strong>. Deposit <strong>$30.00 USDT or more</strong> to unlock GIGA Buy pool & activate referral earnings.</span>
+                  <span
+                    class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+                  <span><strong>Minimum Deposit:</strong> The minimum deposit is <strong>$10.00 USDT</strong>. Deposit
+                    <strong>$30.00 USDT or more</strong> to unlock GIGA Buy pool & activate referral earnings.</span>
                 </li>
                 <li class="flex items-start gap-2">
-                  <span class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-                  <span><strong>Dedicated Address:</strong> Send funds only to your unique deposit address or QR code shown above. Never send unsupported crypto assets.</span>
+                  <span
+                    class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+                  <span><strong>Dedicated Address:</strong> Send funds only to your unique deposit address or QR code
+                    shown above. Never send unsupported crypto assets.</span>
                 </li>
                 <li class="flex items-start gap-2">
-                  <span class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">4</span>
-                  <span><strong>Credit Balance:</strong> Once your Web3 wallet confirms the transaction, click <strong>"I Have Transferred"</strong> below to instantly verify and credit your vault.</span>
+                  <span
+                    class="w-4 h-4 rounded-full bg-amber-200/80 text-amber-900 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">4</span>
+                  <span><strong>Credit Balance:</strong> Once your Web3 wallet confirms the transaction, click
+                    <strong>"I Have Transferred"</strong> below to instantly verify and credit your vault.</span>
                 </li>
               </ul>
             </div>
@@ -1687,7 +1818,8 @@
             </select>
             <div class="mt-1.5 flex items-center gap-1.5">
               <span
-                class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200">Total Profit Fund</span>
+                class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-pink-700 border border-pink-200">Total
+                Profit Fund</span>
               <span
                 class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">BEP20</span>
               <span class="text-[10px] text-slate-500 font-medium">BNB Smart Chain Network</span>
@@ -1715,7 +1847,8 @@
               <span id="withdrawSymbolLabel"
                 class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">USDT</span>
             </div>
-            <p class="text-[10px] text-slate-500 mt-1 font-mono">Min withdrawal: $50.00 USDT &bull; Strictly withdrawn from realized Total Profit</p>
+            <p class="text-[10px] text-slate-500 mt-1 font-mono">Min withdrawal: $50.00 USDT &bull; Strictly withdrawn
+              from realized Total Profit</p>
           </div>
 
           <!-- Fee summary (6% Service Charge) -->
