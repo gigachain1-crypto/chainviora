@@ -11,11 +11,11 @@
 
   <!-- Splash Screen: shown while dashboard loads -->
   <script>
-    (function  () {
+    (function () {
       try {
         window._gigaSplashStartTime = Date.now();
         injectGigaSplash('Loading your Dashboard...');
-      } catc h (e)  { }
+      } catch (e) { }
     })();
     function injectGigaSplash(subtitle) {
       var s = document.createElement('div');
@@ -116,7 +116,7 @@
         </style>
       `;
       document.documentElement.appendChild(s);
-   
+    }
   </script>
 
   <!-- Preconnect to Supabase for faster API calls -->
@@ -157,7 +157,7 @@
           }
         }
       }
-   
+    }
   </script>
 
   <!-- Custom Styles for Multi-Color Borders and Golden Theme -->
@@ -1251,31 +1251,32 @@
 
           <!-- Whitepaper Slide JS Controller -->
           <script>
-               (function() {
-                var wpCurrent = 0;
-                 var wpTotal = 4;
-                window.wpSlideT o = function(idx) {
-                  wpCurrent = ((idx % wpTotal) + wpTotal) % wpTotal;
-                  var track = document.getElementById('wpSlideTrack');
-                  if (track) track.style.transform = 'translateX(-' + (wpCurrent * 25) + '%)';
-                  var badge = document.getElementById('wpSlideNumBadge');
-                   if (badge) badge.textContent = String(wpCurrent + 1) .padStart(2,'0') + ' / 0' + wpTotal;
-                  var dots = docum ent.querySelectorAll('.wp-dot');
-                  dots.forE ach(function(d, i) {
-                    d.style.background = i === wpCurrent ? '#D4AF37' : 'rgba(212,175,55,0.3)';
-                    d.style.width = i === wpCurrent ? '24px' : '8px';
-                  });
-                  for (var t = 0; t < wpTotal; t++) {
-                    var th = document.getElementById('wpThumb' + t);
-                    if (th) {
-                      th.style.borderColor = t === wpCurrent ? '#D4AF37' : 'transparent';
-                      th.style.opacity = t === wpCurrent ? '1' : '0.5';
-                    }
-                   }
-                };
-                window.wpSlideNa v = function(dir) { window.wpSlideTo(wpCurrent + dir); };
-                 // Auto-advance every 5 seconds
-                setnction() { window.wpSlideNav(1); }, 5000);
+            (function () {
+              var wpCurrent = 0;
+              var wpTotal = 4;
+              window.wpSlideTo = function (idx) {
+                wpCurrent = ((idx % wpTotal) + wpTotal) % wpTotal;
+                var track = document.getElementById('wpSlideTrack');
+                if (track) track.style.transform = 'translateX(-' + (wpCurrent * 25) + '%)';
+                var badge = document.getElementById('wpSlideNumBadge');
+                if (badge) badge.textContent = String(wpCurrent + 1).padStart(2, '0') + ' / 0' + wpTotal;
+                var dots = document.querySelectorAll('.wp-dot');
+                dots.forEach(function (d, i) {
+                  d.style.background = i === wpCurrent ? '#D4AF37' : 'rgba(212,175,55,0.3)';
+                  d.style.width = i === wpCurrent ? '24px' : '8px';
+                });
+                for (var t = 0; t < wpTotal; t++) {
+                  var th = document.getElementById('wpThumb' + t);
+                  if (th) {
+                    th.style.borderColor = t === wpCurrent ? '#D4AF37' : 'transparent';
+                    th.style.opacity = t === wpCurrent ? '1' : '0.5';
+                  }
+                }
+              };
+              window.wpSlideNav = function (dir) { window.wpSlideTo(wpCurrent + dir); };
+              // Auto-advance every 5 seconds
+              setInterval(function () { window.wpSlideNav(1); }, 5000);
+            })();
           </script>
 
           <!-- VISUAL ARCHITECTURE FLOWCHART / DIAGRAM ("image mein dikhna chahiye") -->
