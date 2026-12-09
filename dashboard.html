@@ -326,7 +326,8 @@
               <button id="openWithdrawBtn"
                 class="btn-withdraw-color w-full sm:w-auto px-4 sm:px-6 py-2.5 sm:py-3 text-xs sm:text-sm font-bold shadow-lg flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer">
                 <svg class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
+                    d="M5 10l7-7m0 0l7 7m-7-7v18" />
                 </svg>
                 <span>Withdrawal</span>
               </button>
@@ -714,29 +715,32 @@
          REFER & EARN BOX (Home Tab)
          ==================================================================== -->
     <div id="navReferSection" data-nav-tabs="home"
-      class="mt-4 sm:mt-8 multi-border-card p-3.5 sm:p-7 bg-white shadow-xl">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+      class="mt-4 sm:mt-8 multi-border-card card-bg-refer p-6 sm:px-14 sm:py-8 shadow-xl">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3.5 border-b border-amber-200/70 gap-3">
         <div class="flex items-center gap-3">
           <div
-            class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-pink-500 text-white flex items-center justify-center font-bold text-lg shadow-sm">
-            ðŸŽ
+            class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-pink-500 text-white flex items-center justify-center shadow-sm shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round"
+                d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+            </svg>
           </div>
           <div>
-            <h3 class="font-bold text-slate-900 text-base sm:text-lg leading-tight">Refer & Earn</h3>
-            <p class="text-xs text-slate-500">Invite friends & get instant crypto bonus rewards</p>
+            <h3 class="font-extrabold text-slate-900 text-base sm:text-lg leading-tight">Refer &amp; Earn</h3>
+            <p class="text-xs text-slate-700 font-medium">Invite friends &amp; get instant crypto bonus rewards</p>
           </div>
         </div>
         <span
-          class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black self-start sm:self-auto">
+          class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-black self-start sm:self-auto shadow-2xs">
           Bonus Active
         </span>
       </div>
 
-      <div class="mt-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+      <div class="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
         <!-- 6-Digit Referral Code (Col 3) -->
         <div class="md:col-span-3">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your 6-Digit Referral Code</span>
-          <div class="mt-1 flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Your 6-Digit Referral Code</span>
+          <div class="mt-1 flex items-center justify-between p-2.5 rounded-xl bg-white/90 border border-amber-200/80 shadow-xs">
             <span id="userRefCodeDisplay"
               class="font-mono font-black text-slate-900 text-lg tracking-widest">000000</span>
             <button id="copyRefCodeBtn"
@@ -753,11 +757,11 @@
 
         <!-- Shareable Referral Link Box (Col 5) -->
         <div class="md:col-span-5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Your Shareable Referral
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-600">Your Shareable Referral
             Link</span>
-          <div class="mt-1 flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="mt-1 flex items-center gap-2 p-2 rounded-xl bg-white/90 border border-amber-200/80 shadow-xs">
             <input id="userRefLinkInput" type="text" readonly
-              class="w-full bg-transparent text-xs text-slate-600 font-mono focus:outline-none select-all px-1"
+              class="w-full bg-transparent text-xs text-slate-700 font-semibold font-mono focus:outline-none select-all px-1"
               value="https://chainviora.com/?ref=000000">
             <button id="copyRefLinkBtn"
               class="shrink-0 px-3 py-1.5 rounded-lg btn-rainbow-glow text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1">
@@ -1249,32 +1253,32 @@
 
           <!-- Whitepaper Slide JS Controller -->
           <script>
-            (function () {
-              var wpCurrent = 0;
-              var wpTotal = 4;
-              window.wpSlideTo = function (idx) {
-                wpCurrent = ((idx % wpTotal) + wpTotal) % wpTotal;
-                var track = document.getElementById('wpSlideTrack');
-                if (track) track.style.transform = 'translateX(-' + (wpCurrent * 25) + '%)';
-                var badge = document.getElementById('wpSlideNumBadge');
-                if (badge) badge.textContent = String(wpCurrent + 1).padStart(2, '0') + ' / 0' + wpTotal;
-                var dots = document.querySelectorAll('.wp-dot');
-                dots.forEach(function (d, i) {
-                  d.style.background = i === wpCurrent ? '#D4AF37' : 'rgba(212,175,55,0.3)';
-                  d.style.width = i === wpCurrent ? '24px' : '8px';
-                });
-                for (var t = 0; t < wpTotal; t++) {
-                  var th = document.getElementById('wpThumb' + t);
-                  if (th) {
-                    th.style.borderColor = t === wpCurrent ? '#D4AF37' : 'transparent';
-                    th.style.opacity = t === wpCurrent ? '1' : '0.5';
+              (function () {
+                var wpCurrent = 0;
+                var wpTotal = 4;
+                window.wpSlideTo = function (idx) {
+                  wpCurrent = ((idx % wpTotal) + wpTotal) % wpTotal;
+                  var track = document.getElementById('wpSlideTrack');
+                  if (track) track.style.transform = 'translateX(-' + (wpCurrent * 25) + '%)';
+                  var badge = document.getElementById('wpSlideNumBadge');
+                  if (badge) badge.textContent = String(wpCurrent + 1).padStart(2, '0') + ' / 0' + wpTotal;
+                  var dots = document.querySelectorAll('.wp-dot');
+                  dots.forEach(function (d, i) {
+                    d.style.background = i === wpCurrent ? '#D4AF37' : 'rgba(212,175,55,0.3)';
+                    d.style.width = i === wpCurrent ? '24px' : '8px';
+                  });
+                  for (var t = 0; t < wpTotal; t++) {
+                    var th = document.getElementById('wpThumb' + t);
+                    if (th) {
+                      th.style.borderColor = t === wpCurrent ? '#D4AF37' : 'transparent';
+                      th.style.opacity = t === wpCurrent ? '1' : '0.5';
+                    }
                   }
-                }
-              };
-              window.wpSlideNav = function (dir) { window.wpSlideTo(wpCurrent + dir); };
-              // Auto-advance every 5 seconds
-              setInterval(function () { window.wpSlideNav(1); }, 5000);
-            })();
+                };
+                window.wpSlideNav = function (dir) { window.wpSlideTo(wpCurrent + dir); };
+                // Auto-advance every 5 seconds
+                setInterval(function () { window.wpSlideNav(1); }, 5000);
+              })();
           </script>
 
           <!-- VISUAL ARCHITECTURE FLOWCHART / DIAGRAM ("image mein dikhna chahiye") -->
