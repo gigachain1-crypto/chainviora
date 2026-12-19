@@ -386,7 +386,7 @@ function initAuthModal() {
   // REAL RESEND EMAIL OTP GENERATION & SENDING
   if (getOtpBtn) {
     getOtpBtn.addEventListener('click', async () => {
-      const email = signupEmailInput ? signupEmailInput.value.trim() : '';
+      const email = signupEmailInput ? signupEmailInput.value.trim().toLowerCase() : '';
       if (!email || !email.includes('@') || !email.includes('.')) {
         showToast('Please enter a valid email address first.', 'error');
         if (signupEmailInput) signupEmailInput.focus();
@@ -494,7 +494,7 @@ function initAuthModal() {
   // REAL RESEND EMAIL OTP GENERATION FOR FORGOT PASSWORD
   if (forgotGetOtpBtn) {
     forgotGetOtpBtn.addEventListener('click', async () => {
-      const email = forgotEmailInput ? forgotEmailInput.value.trim() : '';
+      const email = forgotEmailInput ? forgotEmailInput.value.trim().toLowerCase() : '';
       if (!email || !email.includes('@') || !email.includes('.')) {
         showToast('Please enter your registered email address first.', 'error');
         if (forgotEmailInput) forgotEmailInput.focus();
@@ -598,7 +598,7 @@ function initAuthModal() {
   if (formForgot) {
     formForgot.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const email = forgotEmailInput ? forgotEmailInput.value.trim() : '';
+      const email = forgotEmailInput ? forgotEmailInput.value.trim().toLowerCase() : '';
       const enteredOtp = forgotOtpInput ? forgotOtpInput.value.trim() : '';
       const newPassword = forgotNewPassInput ? forgotNewPassInput.value : '';
       const confirmPassword = forgotConfirmPassInput ? forgotConfirmPassInput.value : '';
@@ -641,33 +641,39 @@ function initAuthModal() {
       }
 
       try {
-        // Verify OTP via Serverless API
+        // Verify OTP & persist new password in Supabase Auth via Serverless API
         const verifyRes = await fetch('/api/verify-otp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email: email,
             otp: enteredOtp,
-            token: window.chainvioraForgotOtpToken
+            token: window.chainvioraForgotOtpToken,
+            new_password: newPassword
           })
         });
 
         const verifyData = await verifyRes.json();
-        if (!verifyData.success) {
+        if (!verifyRes.ok || !verifyData.success) {
           showToast(verifyData.message || 'Invalid or expired OTP code. Please check your email.', 'error');
           if (forgotOtpInput) forgotOtpInput.focus();
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = origBtnHtml; }
           return;
         }
 
         // Persistent Username & Referral Code across all devices
-        let storedUsername = null;
-        let storedRefCode = null;
+        let storedUserId = verifyData.userId || null;
+        let storedUsername = verifyData.username || null;
+        let storedRefCode = verifyData.referral_code || null;
+        let storedFullName = verifyData.full_name || null;
 
-        if (window.gigachainAuth && window.gigachainAuth.getProfileByEmail) {
+        if ((!storedUsername || !storedRefCode || !storedUserId) && window.gigachainAuth && window.gigachainAuth.getProfileByEmail) {
           try {
             const prof = await window.gigachainAuth.getProfileByEmail(email);
-            if (prof && prof.username) storedUsername = prof.username;
-            if (prof && prof.referral_code) storedRefCode = prof.referral_code;
+            if (!storedUserId && prof && prof.id) storedUserId = prof.id;
+            if (!storedUsername && prof && prof.username) storedUsername = prof.username;
+            if (!storedRefCode && prof && prof.referral_code) storedRefCode = prof.referral_code;
+            if (!storedFullName && prof && prof.full_name) storedFullName = prof.full_name;
           } catch (e) { }
         }
 
@@ -689,10 +695,11 @@ function initAuthModal() {
         localStorage.setItem(`giga_ref_${email}`, storedRefCode);
 
         const userSession = {
+          id: storedUserId,
           email: email,
           username: storedUsername,
           referralCode: storedRefCode,
-          fullName: 'Chainviora Member',
+          fullName: storedFullName || 'Chainviora Member',
           gigaBalance: 0.00,
           usdtBalance: 0.00,
           passwordUpdated: new Date().toISOString()
@@ -703,7 +710,7 @@ function initAuthModal() {
 
         closeAuth();
         showToast('Password updated successfully! Welcome back 🚀', 'success');
-        updateAuthStateUI({ email: email, user_metadata: { username: storedUsername } });
+        updateAuthStateUI({ id: storedUserId, email: email, user_metadata: { username: storedUsername, full_name: storedFullName || 'Chainviora Member' } });
 
         setTimeout(() => {
           window.location.href = 'dashboard.html';
@@ -836,7 +843,7 @@ function initAuthModal() {
       const passInput = document.getElementById('loginPasswordInput');
       const submitBtn = formLogin.querySelector('button[type="submit"]');
 
-      const email = emailInput ? emailInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
       const password = passInput ? passInput.value : '';
 
       if (!email || !password) {
@@ -855,28 +862,26 @@ function initAuthModal() {
 
       try {
         let user = null;
+        let loginProfile = null;
 
         try {
           if (window.gigachainAuth && typeof window.gigachainAuth.signIn === 'function') {
             const data = await window.gigachainAuth.signIn(email, password);
             user = data.user;
+            loginProfile = data.profile || null;
           } else {
-            // Direct native REST fallback to Supabase Auth API (100% network resilient)
-            const SUPABASE_URL = 'https://bhcddgzlzyzovecccmrj.supabase.co';
-            const SUPABASE_ANON_KEY = 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
-            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+            // Server-side login proxy fallback (works on all networks & auto-confirms)
+            const proxyRes = await fetch('/api/confirm-email', {
               method: 'POST',
-              headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({ email: email.trim(), password: password })
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'login', email: email, password: password })
             });
-            const authData = await res.json();
-            if (!res.ok) {
-              throw new Error(authData.error_description || authData.msg || authData.message || 'Invalid login credentials');
+            const authData = await proxyRes.json();
+            if (!proxyRes.ok || !authData.success) {
+              throw new Error(authData.error || authData.message || 'Invalid login credentials');
             }
             user = authData.user;
+            loginProfile = authData.profile || null;
           }
           if (!user) throw new Error('No user returned from authentication.');
         } catch (authErr) {
@@ -884,20 +889,22 @@ function initAuthModal() {
           const msg = authErr.message || '';
 
           if (msg.includes('Email not confirmed')) {
-            // Auto-confirm via backend silently, then retry login
+            // Auto-confirm & authenticate via backend proxy
             showToast('Verifying account... Please wait.', 'info');
             try {
-              await fetch('/api/confirm-email', {
+              const confirmLoginRes = await fetch('/api/confirm-email', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: email })
+                body: JSON.stringify({ action: 'login', email: email, password: password })
               });
-              // Retry login after auto-confirm
-              const retryData = await window.gigachainAuth.signIn(email, password);
-              user = retryData.user;
-              if (!user) throw new Error('Retry failed after confirm.');
+              const confirmLoginData = await confirmLoginRes.json();
+              if (!confirmLoginRes.ok || !confirmLoginData.success || !confirmLoginData.user) {
+                throw new Error(confirmLoginData.error || confirmLoginData.message || 'Retry failed after confirm.');
+              }
+              user = confirmLoginData.user;
+              loginProfile = confirmLoginData.profile || null;
             } catch (retryErr) {
-              showToast('Incorrect email or password. Please try again.', 'error');
+              showToast(retryErr.message || 'Incorrect email or password. Please try again.', 'error');
               if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = origBtnHtml; }
               return;
             }
@@ -917,12 +924,13 @@ function initAuthModal() {
         }
 
         // ✅ Username Priority: Supabase metadata FIRST, then profiles table (cross-device), then device cache
-        let storedUsername = user.user_metadata?.username;
+        let storedUsername = user.user_metadata?.username || loginProfile?.username;
 
         if (!storedUsername && window.gigachainAuth) {
           try {
             const prof = await window.gigachainAuth.getProfile(user.id);
             if (prof && prof.username) storedUsername = prof.username;
+            if (!loginProfile && prof) loginProfile = prof;
           } catch (pErr) { }
         }
 
@@ -944,7 +952,7 @@ function initAuthModal() {
         localStorage.setItem(`giga_user_${email}`, storedUsername);
 
         // ✅ Referral Code Priority: Supabase metadata/profile first, then device cache
-        let storedRefCode = user.user_metadata?.referral_code;
+        let storedRefCode = user.user_metadata?.referral_code || loginProfile?.referral_code;
         if (!storedRefCode && window.gigachainAuth) {
           try {
             const prof = await window.gigachainAuth.getProfile(user.id);
@@ -960,10 +968,11 @@ function initAuthModal() {
         localStorage.setItem(`giga_ref_${email}`, storedRefCode);
 
         const userSession = {
+          id: user.id || loginProfile?.id,
           email: email,
           username: storedUsername,
           referralCode: storedRefCode,
-          fullName: user.user_metadata?.full_name || 'Gigachain Member',
+          fullName: user.user_metadata?.full_name || loginProfile?.full_name || 'Gigachain Member',
           gigaBalance: 0.00,
           usdtBalance: 0.00,
           loginTime: new Date().toISOString()
@@ -1017,7 +1026,7 @@ function initAuthModal() {
       const submitBtn = formSignup.querySelector('button[type="submit"]');
 
       const fullName = nameInput ? nameInput.value.trim() : 'Gigachain Member';
-      const email = emailInput ? emailInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim().toLowerCase() : '';
       const password = passInput ? passInput.value : '';
       const confirmPassword = confirmPassInput ? confirmPassInput.value : '';
       const enteredOtp = enteredOtpInput ? enteredOtpInput.value.trim() : '';
@@ -1098,6 +1107,17 @@ function initAuthModal() {
             const data = await window.gigachainAuth.signUp(email, password, fullName, autoUsername, newReferralCode);
             user = data.user;
           } catch (signUpErr) {
+            const errMsg = (signUpErr.message || '').toLowerCase();
+            if (errMsg.includes('already registered') || errMsg.includes('already exists')) {
+              showToast('An account with this email already exists. Please sign in or use Forgot Password.', 'error');
+              if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = origBtnHtml;
+              }
+              const loginTabBtn = document.getElementById('tabLogin') || document.querySelector('[data-tab="login"]');
+              if (loginTabBtn) loginTabBtn.click();
+              return;
+            }
             console.warn('Supabase signUp note:', signUpErr.message);
             user = { email: email, user_metadata: { full_name: fullName, username: autoUsername, referral_code: newReferralCode } };
           }

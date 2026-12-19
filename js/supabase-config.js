@@ -29,6 +29,7 @@ getSupabaseClient();
  * Register a new user in Supabase with permanent username & referral code
  */
 async function signUpUser(email, password, fullName, username, referralCode) {
+  const cleanEmail = (email || '').trim().toLowerCase();
   const client = getSupabaseClient();
   const uname = username || ('GIGA' + Math.floor(100000 + Math.random() * 900000));
   const rcode = referralCode || Math.floor(100000 + Math.random() * 900000).toString();
@@ -36,7 +37,7 @@ async function signUpUser(email, password, fullName, username, referralCode) {
   if (client) {
     try {
       const { data, error } = await client.auth.signUp({
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
         options: {
           data: {
@@ -47,8 +48,15 @@ async function signUpUser(email, password, fullName, username, referralCode) {
         }
       });
       if (error) throw error;
+      if (!data?.session && data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error('User already registered');
+      }
       return data;
     } catch (e) {
+      const msg = (e.message || '').toLowerCase();
+      if (msg.includes('already registered') || msg.includes('already exists')) {
+        throw e;
+      }
       console.warn('Supabase JS signUp notice, trying REST API:', e.message);
     }
   }
@@ -61,7 +69,7 @@ async function signUpUser(email, password, fullName, username, referralCode) {
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      email: email.trim(),
+      email: cleanEmail,
       password: password,
       data: {
         full_name: (fullName || 'Gigachain Member').trim(),
@@ -74,55 +82,77 @@ async function signUpUser(email, password, fullName, username, referralCode) {
   if (!res.ok) {
     throw new Error(data.error_description || data.msg || data.message || 'Registration failed');
   }
-  return { user: data.user || data, session: data };
+  const signedUser = data.user || data;
+  if (!data.access_token && signedUser && Array.isArray(signedUser.identities) && signedUser.identities.length === 0) {
+    throw new Error('User already registered');
+  }
+  return { user: signedUser, session: data };
 }
 
 /**
  * Sign in existing user with Email & Password
  */
 async function signInUser(email, password) {
+  const cleanEmail = (email || '').trim().toLowerCase();
   const client = getSupabaseClient();
 
   if (client) {
     try {
-      const { data, error } = await client.auth.signInWithPassword({
-        email: email.trim(),
+      const signInPromise = client.auth.signInWithPassword({
+        email: cleanEmail,
         password: password
       });
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Direct Supabase signIn timed out')), 6000)
+      );
+      const { data, error } = await Promise.race([signInPromise, timeoutPromise]);
       if (!error && data && data.user) return data;
       if (error) {
+        const errMsg = (error.message || '').toLowerCase();
         // If error is actual invalid credentials, throw it directly
-        if (error.message.includes('Invalid login') || error.message.includes('invalid_credentials')) {
+        if (errMsg.includes('invalid login') || errMsg.includes('invalid_credentials')) {
           throw error;
         }
       }
     } catch (e) {
-      if (e.message && (e.message.includes('Invalid login') || e.message.includes('invalid_credentials'))) {
+      const errMsg = (e.message || '').toLowerCase();
+      if (errMsg.includes('invalid login') || errMsg.includes('invalid_credentials')) {
         throw e;
       }
-      console.warn('Supabase JS signIn notice, trying REST API:', e.message);
+      console.warn('Supabase JS signIn notice, trying server login proxy:', e.message);
     }
   }
 
-  // Direct REST Fallback (Works on any network / when CDN blocked)
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+  // Server-side login proxy fallback (resilient on Indian ISPs / auto-confirms unconfirmed emails)
+  const proxyRes = await fetch('/api/confirm-email', {
     method: 'POST',
-    headers: {
-      'apikey': SUPABASE_ANON_KEY,
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      email: email.trim(),
+      action: 'login',
+      email: cleanEmail,
       password: password
     })
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error_description || data.msg || data.message || 'Invalid login credentials');
+  const proxyData = await proxyRes.json();
+  if (!proxyRes.ok || !proxyData.success) {
+    throw new Error(proxyData.error || proxyData.message || 'Invalid login credentials');
   }
 
-  return { user: data.user, session: data };
+  if (client && proxyData.session?.access_token && proxyData.session?.refresh_token) {
+    Promise.race([
+      client.auth.setSession({
+        access_token: proxyData.session.access_token,
+        refresh_token: proxyData.session.refresh_token
+      }),
+      new Promise((resolve) => setTimeout(resolve, 2500))
+    ]).catch(() => {});
+  }
+
+  return {
+    user: proxyData.user,
+    session: proxyData.session,
+    profile: proxyData.profile || null
+  };
 }
 
 /**

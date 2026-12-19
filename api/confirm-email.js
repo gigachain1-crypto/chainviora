@@ -1,22 +1,123 @@
 // api/confirm-email.js
-// Auto-confirms user email in Supabase using admin/service role
-// Called right after our OTP verification succeeds during signup
-// This prevents "Email not confirmed" error on login
+// Handles:
+// 1. Server-side email confirmation & metadata/profile sync (with full pagination across auth.users)
+// 2. Server-side resilient login proxy (action: 'login') so Jio / ISP blocks or unconfirmed emails never fail login
+
+const { isRateLimited, getClientIp, setSecurityHeaders } = require('./_security');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
+async function findAuthUserByEmail(supabase, email) {
+  const cleanEmail = email.trim().toLowerCase();
+  let page = 1;
+  while (true) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new Error(error.message);
+    const users = (data && Array.isArray(data.users)) ? data.users : [];
+    const found = users.find(u => u.email && u.email.trim().toLowerCase() === cleanEmail);
+    if (found) return found;
+    if (users.length < 1000) break;
+    page++;
+  }
+  return null;
+}
+
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  const reqOrigin = req.headers['origin'] || req.headers['referer'] || '';
+  setSecurityHeaders(res, reqOrigin);
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
-    const { email, username, referral_code } = req.body;
-    if (!email) return res.status(400).json({ error: 'email is required' });
+    let body = req.body;
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch (e) { body = {}; }
+    }
+    const { action, email, password, username, referral_code } = body || {};
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    if (!cleanEmail) return res.status(400).json({ error: 'email is required' });
 
+    const { createClient } = require('@supabase/supabase-js');
+
+    // ─── SERVER-SIDE LOGIN PROXY (Resilient against ISP/CDN blocks & unconfirmed emails) ───
+    if (action === 'login') {
+      const clientIp = getClientIp(req);
+      if (isRateLimited(clientIp, 'auth-login', 20, 60 * 1000)) {
+        res.setHeader('Retry-After', '60');
+        return res.status(429).json({
+          success: false,
+          error: 'Too many login attempts. Please wait a minute and try again.'
+        });
+      }
+
+      if (!password || typeof password !== 'string') {
+        return res.status(400).json({ success: false, error: 'Email and password are required.' });
+      }
+
+      const authClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { autoRefreshToken: false, persistSession: false }
+      });
+
+      let { data: loginData, error: loginErr } = await authClient.auth.signInWithPassword({
+        email: cleanEmail,
+        password: password
+      });
+
+      // If blocked strictly due to unconfirmed email and service key exists, auto-confirm & retry once
+      if (loginErr && /email not confirmed|email_not_confirmed/i.test(loginErr.message || '') && SUPABASE_SERVICE_KEY) {
+        const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+          auth: { autoRefreshToken: false, persistSession: false }
+        });
+        try {
+          const authUser = await findAuthUserByEmail(adminClient, cleanEmail);
+          if (authUser) {
+            await adminClient.auth.admin.updateUserById(authUser.id, { email_confirm: true });
+            const retryRes = await authClient.auth.signInWithPassword({
+              email: cleanEmail,
+              password: password
+            });
+            loginData = retryRes.data;
+            loginErr = retryRes.error;
+          }
+        } catch (confirmErr) {
+          console.warn('Auto-confirm during login notice:', confirmErr.message);
+        }
+      }
+
+      if (loginErr || !loginData || !loginData.user) {
+        const msg = (loginErr && loginErr.message) || 'Invalid login credentials';
+        const isCredErr = /invalid login|invalid_credentials|user not found/i.test(msg);
+        return res.status(isCredErr ? 401 : 400).json({
+          success: false,
+          error: isCredErr ? 'Invalid login credentials' : msg
+        });
+      }
+
+      // Fetch profile using service key (or anon key) so username & referral_code are always present
+      let profile = null;
+      try {
+        const dbClient = SUPABASE_SERVICE_KEY
+          ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } })
+          : authClient;
+        const { data: profData } = await dbClient
+          .from('profiles')
+          .select('id, email, username, full_name, referral_code')
+          .eq('id', loginData.user.id)
+          .maybeSingle();
+        profile = profData || null;
+      } catch (pErr) { }
+
+      return res.status(200).json({
+        success: true,
+        user: loginData.user,
+        session: loginData.session || null,
+        profile
+      });
+    }
+
+    // ─── EMAIL AUTO-CONFIRM & METADATA SYNC ───
     if (!SUPABASE_SERVICE_KEY) {
       return res.status(200).json({
         success: true,
@@ -25,24 +126,15 @@ module.exports = async (req, res) => {
       });
     }
 
-    const { createClient } = require('@supabase/supabase-js');
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false }
     });
 
-    // Find the user by email using admin API
-    const { data: listData, error: listErr } = await supabase.auth.admin.listUsers();
-    if (listErr) {
-      console.error('listUsers error:', listErr.message);
-      return res.status(500).json({ error: listErr.message });
-    }
-
-    const targetUser = listData?.users?.find(u => u.email?.toLowerCase() === email.toLowerCase());
+    const targetUser = await findAuthUserByEmail(supabase, cleanEmail);
     if (!targetUser) {
       return res.status(404).json({ error: 'User not found', note: 'May not be registered yet' });
     }
 
-    // Determine permanent username (existing metadata wins so it NEVER changes)
     const existingMeta = targetUser.user_metadata || {};
     const finalUsername = existingMeta.username || username || null;
     const finalRefCode = existingMeta.referral_code || referral_code || null;
@@ -56,8 +148,7 @@ module.exports = async (req, res) => {
       }
     };
 
-    // Auto-confirm the email & update metadata
-    const { data: updated, error: updateErr } = await supabase.auth.admin.updateUserById(
+    const { error: updateErr } = await supabase.auth.admin.updateUserById(
       targetUser.id,
       updatePayload
     );
@@ -67,7 +158,6 @@ module.exports = async (req, res) => {
       return res.status(500).json({ error: updateErr.message });
     }
 
-    // Also persist username into public.profiles table
     if (finalUsername) {
       try {
         await supabase
@@ -83,7 +173,7 @@ module.exports = async (req, res) => {
       }
     }
 
-    console.log('Email confirmed & metadata locked for:', email, 'userId:', targetUser.id, 'username:', finalUsername);
+    console.log('Email confirmed & metadata locked for:', cleanEmail, 'userId:', targetUser.id, 'username:', finalUsername);
     return res.status(200).json({
       success: true,
       message: 'Email confirmed successfully',
