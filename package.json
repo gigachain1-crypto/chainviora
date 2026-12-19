@@ -1,7 +1,6 @@
 {
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "local": "node scripts/local-server.js"
   },
   "devDependencies": {
     "jimp": "^1.6.1"

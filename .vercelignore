@@ -1,0 +1,4 @@
+scripts/
+start-server.bat
+.env
+.env.*

@@ -6,6 +6,6 @@ echo           GIGACHAIN CRYPTO PLATFORM SERVER
 echo ====================================================
 echo Starting local web server...
 echo.
-node server.js
+node scripts\local-server.js
 pause
 

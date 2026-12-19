@@ -2,10 +2,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
+const ROOT_DIR = path.resolve(__dirname, '..');
+const API_DIR = path.join(ROOT_DIR, 'api');
+
 // Load local environment variables from .env files if present
 function loadEnvFiles() {
   for (const envName of ['.env.local', '.env']) {
-    const envPath = path.join(__dirname, envName);
+    const envPath = path.join(ROOT_DIR, envName);
     if (!fs.existsSync(envPath)) continue;
     const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
     for (const line of lines) {
@@ -28,7 +31,6 @@ function loadEnvFiles() {
 loadEnvFiles();
 
 const PORT = parseInt(process.env.PORT, 10) || 3000;
-const API_DIR = path.join(__dirname, 'api');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -75,7 +77,6 @@ function attachResponseHelpers(res) {
 
 function handleApiRoute(req, res, parsedUrl) {
   const endpointName = parsedUrl.pathname.slice('/api/'.length).replace(/\/+$/, '');
-  // Reject nested paths, empty names, or private helpers like _security
   if (!endpointName || endpointName.includes('/') || endpointName.startsWith('_') || !/^[a-zA-Z0-9_-]+$/.test(endpointName)) {
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: `API endpoint not found: ${parsedUrl.pathname}` }));
@@ -108,7 +109,6 @@ function handleApiRoute(req, res, parsedUrl) {
     attachResponseHelpers(res);
 
     try {
-      // Clear require cache in local dev so edits to api/*.js apply immediately without restart
       delete require.cache[require.resolve(handlerPath)];
       const handler = require(handlerPath);
       await handler(req, res);
@@ -124,17 +124,16 @@ function handleApiRoute(req, res, parsedUrl) {
 }
 
 function resolveStaticFile(pathname) {
-  // Handle vercel.json rewrites
   if (pathname === '/' || pathname === '') {
-    return path.join(__dirname, 'index.html');
+    return path.join(ROOT_DIR, 'index.html');
   }
   if (pathname === '/giga/chain/admin' || pathname === '/giga/chain/admin/') {
-    return path.join(__dirname, 'giga', 'chain', 'admin', 'index.html');
+    return path.join(ROOT_DIR, 'giga', 'chain', 'admin', 'index.html');
   }
 
   const decoded = decodeURIComponent(pathname);
-  const candidate = path.resolve(__dirname, decoded.replace(/^\/+/, ''));
-  if (!candidate.startsWith(__dirname + path.sep) && candidate !== __dirname) {
+  const candidate = path.resolve(ROOT_DIR, decoded.replace(/^\/+/, ''));
+  if (!candidate.startsWith(ROOT_DIR + path.sep) && candidate !== ROOT_DIR) {
     return null;
   }
 
@@ -146,7 +145,6 @@ function resolveStaticFile(pathname) {
     return candidate;
   }
 
-  // Support Vercel cleanUrls (e.g. /dashboard -> dashboard.html)
   if (!path.extname(candidate) && fs.existsSync(candidate + '.html')) {
     return candidate + '.html';
   }
