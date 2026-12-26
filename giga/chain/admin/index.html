@@ -228,6 +228,15 @@
             <span id="navAdminRole" class="text-[10px] text-amber-400 font-mono">Role: Superadmin</span>
           </div>
 
+          <button id="navChangePasswordBtn" data-superadmin="true" title="Change Admin Password"
+            class="px-3 py-1.5 text-xs font-bold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+            </svg>
+            <span class="hidden sm:inline">Change Password</span>
+          </button>
+
           <button id="navSettingsBtn" title="Admin Security & Settings"
             class="p-2 text-slate-400 hover:text-white bg-slate-800/80 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer border border-slate-700/60">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -344,7 +353,7 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                 d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
             </svg>
-            <span>Security & 2FA</span>
+            <span>Password &amp; Security</span>
           </button>
         </div>
 
@@ -843,43 +852,72 @@
             </div>
 
             <!-- 2. Change Admin Password Card -->
-            <div class="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4 shadow-sm">
-              <div class="flex items-center gap-3 pb-3 border-b border-slate-800">
-                <div class="p-2.5 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                  <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                      d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                  </svg>
+            <div id="changePasswordCard" data-superadmin="true" class="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4 shadow-sm transition-all duration-300">
+              <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                  <div class="p-2.5 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="text-sm font-bold text-white">Change Admin Password</h3>
+                    <p class="text-[11px] text-slate-400">Verify current password to immediately update master access</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 class="text-sm font-bold text-white">Change Admin Password</h3>
-                  <p class="text-[11px] text-slate-400">Update superadmin master access key</p>
-                </div>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/10 text-amber-300 border border-amber-500/30">
+                  Scrypt Encrypted
+                </span>
               </div>
 
-              <form id="changePasswordForm" class="space-y-3">
+              <div id="changePasswordAlert" class="hidden p-3 rounded-xl text-xs font-semibold border"></div>
+
+              <form id="changePasswordForm" class="space-y-3.5" autocomplete="off">
                 <div>
                   <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Current Password</label>
-                  <input type="password" id="currentPasswordInput" required
-                    placeholder="Enter current password"
-                    class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                  <div class="relative">
+                    <input type="password" id="currentPasswordInput" required autocomplete="current-password"
+                      placeholder="Enter your current password"
+                      class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                    <button type="button" data-toggle-pass="currentPasswordInput"
+                      class="admin-pass-toggle absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-400 cursor-pointer text-[11px] font-bold"
+                      title="Show / Hide">Show</button>
+                  </div>
                 </div>
                 <div>
-                  <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">New Password</label>
-                  <input type="password" id="newPasswordInput" required minlength="6"
-                    placeholder="At least 6 characters"
-                    class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                  <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">New Password (min 10 characters)</label>
+                  <div class="relative">
+                    <input type="password" id="newPasswordInput" required minlength="10" maxlength="128" autocomplete="new-password"
+                      placeholder="Enter new strong password (10+ chars)"
+                      class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                    <button type="button" data-toggle-pass="newPasswordInput"
+                      class="admin-pass-toggle absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-400 cursor-pointer text-[11px] font-bold"
+                      title="Show / Hide">Show</button>
+                  </div>
                 </div>
                 <div>
                   <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Confirm New Password</label>
-                  <input type="password" id="confirmNewPasswordInput" required minlength="6"
-                    placeholder="Re-enter new password"
-                    class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                  <div class="relative">
+                    <input type="password" id="confirmNewPasswordInput" required minlength="10" maxlength="128" autocomplete="new-password"
+                      placeholder="Re-enter new password"
+                      class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+                    <button type="button" data-toggle-pass="confirmNewPasswordInput"
+                      class="admin-pass-toggle absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-400 cursor-pointer text-[11px] font-bold"
+                      title="Show / Hide">Show</button>
+                  </div>
+                </div>
+
+                <!-- Live Validation Pills -->
+                <div class="flex flex-wrap gap-2 pt-0.5 text-[10px] font-bold">
+                  <span id="pwRuleLen" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">10+ characters</span>
+                  <span id="pwRuleDiff" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Different from current</span>
+                  <span id="pwRuleMatch" class="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Passwords match</span>
                 </div>
 
                 <button type="submit" id="savePasswordBtn"
-                  class="w-full mt-2 py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors cursor-pointer">
-                  Update Master Password
+                  class="w-full mt-2 py-2.5 px-4 rounded-xl text-xs font-black text-slate-950 bg-amber-500 hover:bg-amber-400 transition-colors cursor-pointer shadow-sm">
+                  Verify Current Password &amp; Update Password
                 </button>
               </form>
             </div>
@@ -1541,6 +1579,21 @@
     });
 
     document.getElementById('navSettingsBtn').addEventListener('click', () => switchTab('settings'));
+
+    const navChangePasswordBtn = document.getElementById('navChangePasswordBtn');
+    if (navChangePasswordBtn) {
+      navChangePasswordBtn.addEventListener('click', () => {
+        switchTab('settings');
+        const card = document.getElementById('changePasswordCard');
+        const input = document.getElementById('currentPasswordInput');
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          card.classList.add('ring-2', 'ring-amber-400', 'border-amber-400');
+          setTimeout(() => card.classList.remove('ring-2', 'ring-amber-400', 'border-amber-400'), 1800);
+        }
+        if (input) setTimeout(() => input.focus(), 200);
+      });
+    }
 
     // Mobile sidebar toggle
     document.getElementById('mobileMenuBtn').addEventListener('click', () => {
@@ -2226,15 +2279,92 @@
     }
 
     // ─── CHANGE PASSWORD ACTION ───────────────────────────────────────────────
+    document.querySelectorAll('.admin-pass-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-toggle-pass');
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        const show = el.type === 'password';
+        el.type = show ? 'text' : 'password';
+        btn.textContent = show ? 'Hide' : 'Show';
+      });
+    });
+
+    function setPwAlert(msg, type) {
+      const box = document.getElementById('changePasswordAlert');
+      if (!box) return;
+      if (!msg) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.className = type === 'success'
+        ? 'p-3 rounded-xl text-xs font-semibold border bg-emerald-950/70 text-emerald-300 border-emerald-500/40'
+        : 'p-3 rounded-xl text-xs font-semibold border bg-rose-950/70 text-rose-300 border-rose-500/40';
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function updatePwValidationPills() {
+      const cur = (document.getElementById('currentPasswordInput')?.value || '').trim();
+      const nw = (document.getElementById('newPasswordInput')?.value || '').trim();
+      const cf = (document.getElementById('confirmNewPasswordInput')?.value || '').trim();
+
+      const setPill = (id, ok, text) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = ok
+          ? 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+          : 'px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+        el.textContent = (ok ? '✓ ' : '') + text;
+      };
+
+      setPill('pwRuleLen', nw.length >= 10, '10+ characters');
+      setPill('pwRuleDiff', nw.length > 0 && cur.length > 0 && nw !== cur, 'Different from current');
+      setPill('pwRuleMatch', nw.length > 0 && cf.length > 0 && nw === cf, 'Passwords match');
+    }
+
+    ['currentPasswordInput', 'newPasswordInput', 'confirmNewPasswordInput'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('input', updatePwValidationPills);
+    });
+
     document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const currentPassword = document.getElementById('currentPasswordInput').value;
-      const newPassword = document.getElementById('newPasswordInput').value;
-      const confirmNew = document.getElementById('confirmNewPasswordInput').value;
+      setPwAlert('', '');
+
+      const currentPassword = document.getElementById('currentPasswordInput').value.trim();
+      const newPassword = document.getElementById('newPasswordInput').value.trim();
+      const confirmNew = document.getElementById('confirmNewPasswordInput').value.trim();
+      const btn = document.getElementById('savePasswordBtn');
+
+      if (!currentPassword) {
+        setPwAlert('Please enter your current password.', 'error');
+        document.getElementById('currentPasswordInput').focus();
+        return;
+      }
+
+      if (newPassword.length < 10) {
+        setPwAlert('New password must be at least 10 characters long.', 'error');
+        document.getElementById('newPasswordInput').focus();
+        return;
+      }
+
+      if (newPassword === currentPassword) {
+        setPwAlert('New password must be different from your current password.', 'error');
+        document.getElementById('newPasswordInput').focus();
+        return;
+      }
 
       if (newPassword !== confirmNew) {
-        showToast('New passwords do not match!', 'error');
+        setPwAlert('New Password and Confirm New Password do not match!', 'error');
+        document.getElementById('confirmNewPasswordInput').focus();
         return;
+      }
+
+      const origText = btn ? btn.textContent : 'Verify Current Password & Update Password';
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Verifying & Updating Password...';
       }
 
       try {
@@ -2243,14 +2373,26 @@
         });
 
         if (res.success) {
+          setPwAlert('✓ Password updated successfully! All old sessions revoked. Please login with your new password.', 'success');
           showToast('Admin password updated successfully! Please re-login.', 'success');
           document.getElementById('changePasswordForm').reset();
-          setTimeout(logout, 1500);
+          updatePwValidationPills();
+          setTimeout(logout, 1800);
         } else {
-          showToast(res.message || 'Could not update password.', 'error');
+          setPwAlert(res.message || res.error || 'Current password is incorrect.', 'error');
+          showToast(res.message || res.error || 'Could not update password.', 'error');
+          if ((res.message || '').toLowerCase().includes('current password')) {
+            document.getElementById('currentPasswordInput').focus();
+          }
         }
-      } catch (e) {
+      } catch (err) {
+        setPwAlert('Server error while updating password. Please try again.', 'error');
         showToast('Error updating password', 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
       }
     });
 

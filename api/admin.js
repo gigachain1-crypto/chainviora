@@ -283,7 +283,7 @@ module.exports = async (req, res) => {
   const clientIp = getClientIp(req);
   const action = req.query.action || (req.body && req.body.action);
 
-  const rateCfg = action === 'login'
+  const rateCfg = (action === 'login' || action === 'change_password')
     ? { max: 5, windowMs: 60 * 1000 }
     : action === 'process_withdrawal'
       ? { max: 10, windowMs: 60 * 1000 }
@@ -335,19 +335,23 @@ module.exports = async (req, res) => {
       });
     }
 
-    let safeBody = {};
+    const rawBody = req.body || {};
+    let cleanUsername = '';
+    let cleanTwoFactor = '';
     try {
-      safeBody = sanitizeObject(req.body || {});
+      const safeMeta = sanitizeObject({ username: rawBody.username, twoFactorCode: rawBody.twoFactorCode });
+      cleanUsername = safeMeta.username ? String(safeMeta.username).trim() : '';
+      cleanTwoFactor = safeMeta.twoFactorCode ? String(safeMeta.twoFactorCode).trim() : '';
     } catch (sErr) {
       return res.status(400).json({ success: false, message: 'Invalid characters in login request.' });
     }
 
-    const { username, password, twoFactorCode } = safeBody;
-    if (!username || !password) {
+    const password = rawBody.password;
+    const twoFactorCode = cleanTwoFactor;
+    if (!cleanUsername || !password) {
       return res.status(400).json({ success: false, message: 'Username and password required' });
     }
 
-    const cleanUsername = String(username).trim();
     const cleanPassword = String(password).trim();
 
     if (!config.admin_username) {
@@ -453,7 +457,7 @@ module.exports = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Unauthorized. Session expired or invalid.' });
   }
 
-  if (req.method === 'POST' && req.body) {
+  if (req.method === 'POST' && req.body && action !== 'change_password' && action !== 'create_staff') {
     try {
       req.body = sanitizeObject(req.body);
     } catch (sErr) {
@@ -481,26 +485,38 @@ module.exports = async (req, res) => {
 
     // ─── 4. Change Password (Superadmin only) ────────────────────────────────
     if (action === 'change_password') {
-      if (!isSuperAdmin) return res.status(403).json({ error: 'Forbidden' });
+      if (!isSuperAdmin) return res.status(403).json({ success: false, message: 'Only Superadmin can change the master password.' });
       const { currentPassword, newPassword } = req.body || {};
 
+      const cleanCurrent = String(currentPassword || '').trim();
+      const cleanNew = String(newPassword || '').trim();
+
+      if (!cleanCurrent || !cleanNew) {
+        return res.status(400).json({ success: false, message: 'Please enter both current and new password.' });
+      }
+
       const storedPass = config.admin_password_hash || config.admin_password;
-      if (!verifyPassword(currentPassword, storedPass)) {
-        return res.status(400).json({ success: false, message: 'Current password is incorrect' });
+      if (!verifyPassword(cleanCurrent, storedPass)) {
+        await writeAuditLog(supabase, session.sub, 'change_password_failed', clientIp, null, { reason: 'wrong_current_password' });
+        return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
       }
 
-      if (!newPassword || String(newPassword).length < 10) {
-        return res.status(400).json({ success: false, message: 'New password must be at least 10 characters long for security.' });
+      if (cleanNew.length < 10 || cleanNew.length > 128) {
+        return res.status(400).json({ success: false, message: 'New password must be between 10 and 128 characters.' });
       }
 
-      config.admin_password_hash = hashPassword(newPassword);
+      if (cleanNew === cleanCurrent) {
+        return res.status(400).json({ success: false, message: 'New password must be different from your current password.' });
+      }
+
+      config.admin_password_hash = hashPassword(cleanNew);
       delete config.admin_password;
       config.token_version = (config.token_version || 1) + 1;
       config.jwt_secret = crypto.randomBytes(32).toString('hex');
       await saveAdminConfig(supabase, config);
       await writeAuditLog(supabase, session.sub, 'change_password', clientIp, null, {});
 
-      return res.status(200).json({ success: true, message: 'Admin password updated securely! All older sessions revoked.' });
+      return res.status(200).json({ success: true, message: 'Admin password updated successfully! Please login with your new password.' });
     }
 
     // ─── 5. Google 2FA: Setup, Enable, Disable ──────────────────────────────
