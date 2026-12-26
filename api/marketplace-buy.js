@@ -1,14 +1,14 @@
 // api/marketplace-buy.js
-// Handles GIGA purchase ($30), 2-buyer matching logic, and Supabase database persistence
-// Strictly updates seller and buyer cross-device sync_state in Supabase
+// Handles GIGA purchase ($30) strictly for the authenticated user, with atomic CAS balance lock & 3-buyer queue matching
 
 const crypto = require('crypto');
-const { applySecurityMiddleware } = require('./_security');
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
+const {
+  applySecurityMiddleware,
+  getServiceSupabaseClient,
+  requireAuthenticatedUser
+} = require('./_security');
 
 module.exports = async (req, res) => {
-  // 🔒 Security: 10 buy requests per minute per IP
   const proceed = await applySecurityMiddleware(req, res, {
     endpoint: 'marketplace-buy',
     rateLimit: { max: 10, windowMs: 60 * 1000 }
@@ -16,37 +16,18 @@ module.exports = async (req, res) => {
   if (!proceed) return;
 
   try {
-    const { user_id, email, username, background_order_id, idempotency_key } = req.body || {};
+    const supabase = getServiceSupabaseClient();
+    const { email, background_order_id, idempotency_key } = req.body || {};
 
-    const cleanEmail = email ? email.trim().toLowerCase() : null;
-    const cleanUsername = username ? username.trim() : 'GIGA Member';
+    const auth = await requireAuthenticatedUser(req, res, supabase, { expectedEmail: email });
+    if (!auth) return;
+
+    let buyer = auth.profile;
+    const cleanEmail = auth.authEmail;
     const rawBgId = (background_order_id || idempotency_key || '').toString().trim();
     const bgOrderId = rawBgId || `GIGA-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const sellCode = `#SELL-${Math.floor(100000 + Math.random() * 900000)}`;
+    const sellCode = `#SELL-${crypto.randomInt(100000, 1000000)}`;
     const cost = 30.00;
-
-    const { createClient } = require('@supabase/supabase-js');
-    const supabase = createClient(
-      SUPABASE_URL,
-      SUPABASE_SERVICE_KEY
-    );
-
-    // 1. Fetch current buyer profile
-    let buyer = null;
-    if (user_id) {
-      const { data } = await supabase.from('profiles').select('*').eq('id', user_id).maybeSingle();
-      buyer = data;
-    }
-    if (!buyer && cleanEmail) {
-      const { data } = await supabase.from('profiles').select('*').ilike('email', cleanEmail).maybeSingle();
-      buyer = data;
-    }
-
-    if (!buyer) {
-      return res.status(404).json({
-        error: 'User profile not found. Please log out and log back in.'
-      });
-    }
 
     const currentUsdt = parseFloat(buyer.usdt_balance || 0);
     if (currentUsdt < cost) {
@@ -60,8 +41,6 @@ module.exports = async (req, res) => {
     const existingPending = Array.isArray(existingBuyerSync.pending_sells) ? existingBuyerSync.pending_sells : [];
     const existingProcessedIds = Array.isArray(existingBuyerSync.processed_buy_ids) ? existingBuyerSync.processed_buy_ids : [];
 
-    // 🔒 Idempotency Guard: If this exact background_order_id / idempotency_key already succeeded
-    // (e.g., mobile browser / proxy / network retry 20s later), return the existing order without charging again.
     if (rawBgId) {
       const existingOrder = existingPending.find(item => item.backgroundOrderId === rawBgId || item.idempotencyKey === rawBgId);
       if (existingOrder || existingProcessedIds.includes(rawBgId)) {
@@ -82,7 +61,6 @@ module.exports = async (req, res) => {
       }
     }
 
-    // 🔒 Double-click / rapid purchase debounce guard: reject calls within 5 seconds of last GIGA buy
     if (existingBuyerSync.last_buy_at) {
       const diffMs = Date.now() - new Date(existingBuyerSync.last_buy_at).getTime();
       if (diffMs >= 0 && diffMs < 5000) {
@@ -92,7 +70,6 @@ module.exports = async (req, res) => {
       }
     }
 
-    // Prepare buyer order, activity, and sync_state payload BEFORE locking so it commits atomically in 1 write
     const updatedUsdt = Math.max(0, parseFloat((currentUsdt - cost).toFixed(2)));
     const newGigaBalance = parseInt(buyer.giga_balance || 0, 10) + 1;
     const buyTimestampIso = new Date().toISOString();
@@ -115,7 +92,7 @@ module.exports = async (req, res) => {
     const newTotalBought = Math.max((parseInt(existingBuyerSync.total_giga_bought || 0, 10)) + 1, newGigaBalance);
     const existingActivities = Array.isArray(existingBuyerSync.activities) ? existingBuyerSync.activities : [];
     const buyActivity = {
-      id: 'buy_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      id: 'buy_' + Date.now() + '_' + crypto.randomBytes(2).toString('hex'),
       time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
       isoTime: buyTimestampIso,
       type: 'Buy GIGA',
@@ -142,8 +119,6 @@ module.exports = async (req, res) => {
       activities: updatedActivities
     };
 
-    // 🔒 ATOMIC CAS BALANCE & ORDER LOCK:
-    // Matches exact previous usdt_balance & giga_balance so concurrent requests can NEVER both succeed.
     let lockQuery = supabase
       .from('profiles')
       .update({
@@ -176,26 +151,24 @@ module.exports = async (req, res) => {
     }
     buyer = lockedRows[0];
 
-    // 3. Matchmaker Engine: Find pending order from ANOTHER seller in profiles
     let matchedSellerOrder = null;
     let sellerCompleted = false;
 
     try {
-      const buyerId = buyer ? buyer.id : '00000000-0000-0000-0000-000000000000';
       const { data: otherProfiles } = await supabase
         .from('profiles')
         .select('*')
-        .neq('id', buyerId)
+        .neq('id', buyer.id)
         .limit(50);
 
       if (otherProfiles && Array.isArray(otherProfiles)) {
         for (const seller of otherProfiles) {
-          if (cleanEmail && seller.email && seller.email.toLowerCase() === cleanEmail) continue;
-
+          if (seller.email && seller.email.toLowerCase() === cleanEmail) continue;
           const sMap = (seller.deposit_addresses && typeof seller.deposit_addresses === 'object') ? seller.deposit_addresses : {};
           const sSync = sMap.sync_state || {};
-          const sPending = Array.isArray(sSync.pending_sells) ? sSync.pending_sells : [];
+          if (sSync.account_status === 'suspended') continue;
 
+          const sPending = Array.isArray(sSync.pending_sells) ? sSync.pending_sells : [];
           const targetOrder = sPending.find(item => item.status === 'Pending' && (item.matchedBuyers || 0) < 3);
           if (targetOrder) {
             targetOrder.matchedBuyers = (targetOrder.matchedBuyers || 0) + 1;
@@ -207,15 +180,13 @@ module.exports = async (req, res) => {
 
             const sellerUsdt = parseFloat(seller.usdt_balance || 0);
             const sellerProfit = parseFloat(seller.lifetime_profit || 0);
-            // Credit $50 Sell Profit strictly to withdrawable Total Profit (lifetime_profit), NOT deposit vault (usdt_balance)
-            const newSellerUsdt = sellerUsdt;
-            const newSellerProfit = isComplete ? sellerProfit + 50.00 : sellerProfit;
+            const newSellerProfit = isComplete ? parseFloat((sellerProfit + 50.00).toFixed(2)) : sellerProfit;
             const newSellerSold = isComplete ? (parseInt(sSync.total_giga_sold || 0, 10) + 1) : (parseInt(sSync.total_giga_sold || 0, 10));
 
             const sActivities = Array.isArray(sSync.activities) ? [...sSync.activities] : [];
             if (isComplete) {
               sActivities.unshift({
-                id: 'profit_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                id: 'profit_' + Date.now() + '_' + crypto.randomBytes(2).toString('hex'),
                 time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
                 type: 'Sell Profit',
                 asset: 'USDT',
@@ -227,23 +198,21 @@ module.exports = async (req, res) => {
               });
             }
 
-            const updatedSellerSync = {
-              ...sSync,
-              usdt_balance: newSellerUsdt,
-              lifetime_profit: newSellerProfit,
-              total_giga_sold: newSellerSold,
-              pending_sells: sPending,
-              activities: sActivities.slice(0, 50)
-            };
-
             await supabase
               .from('profiles')
               .update({
-                usdt_balance: newSellerUsdt,
+                usdt_balance: sellerUsdt,
                 lifetime_profit: newSellerProfit,
                 deposit_addresses: {
                   ...sMap,
-                  sync_state: updatedSellerSync
+                  sync_state: {
+                    ...sSync,
+                    usdt_balance: sellerUsdt,
+                    lifetime_profit: newSellerProfit,
+                    total_giga_sold: newSellerSold,
+                    pending_sells: sPending,
+                    activities: sActivities.slice(0, 50)
+                  }
                 },
                 last_updated: new Date().toISOString()
               })
@@ -251,13 +220,12 @@ module.exports = async (req, res) => {
 
             if (isComplete) {
               try {
-                const sellerTxHash = '0x' + crypto.randomBytes(32).toString('hex');
                 await supabase.from('transactions').insert({
                   user_id: seller.id,
                   type: 'sell_giga',
                   amount_usdt: 50.00,
                   amount_giga: 1.0000,
-                  tx_hash: sellerTxHash,
+                  tx_hash: '0x' + crypto.randomBytes(32).toString('hex'),
                   order_id: targetOrder.orderId,
                   status: 'completed',
                   notes: `Sell completed (3 of 3 buyers matched) — +$50.00 profit credited`,
@@ -268,7 +236,7 @@ module.exports = async (req, res) => {
 
             matchedSellerOrder = targetOrder;
             sellerCompleted = isComplete;
-            break; // Matched 1 pending order from oldest seller
+            break;
           }
         }
       }
@@ -276,7 +244,6 @@ module.exports = async (req, res) => {
       console.warn('Marketplace matching error (non-fatal):', matchingErr.message);
     }
 
-    // 4. Record transaction once on server (buyer profile, balance & sell queue already committed atomically above)
     try {
       await supabase.from('transactions').insert({
         user_id: buyer.id,
@@ -289,9 +256,7 @@ module.exports = async (req, res) => {
         notes: `Bought 1 GIGA ($30.00) — placed in sell queue (${sellCode})`,
         created_at: new Date().toISOString()
       });
-    } catch (txErr) {
-      console.warn('buy_giga transaction record error:', txErr.message);
-    }
+    } catch (txErr) { }
 
     return res.status(200).json({
       success: true,
@@ -307,7 +272,7 @@ module.exports = async (req, res) => {
     });
 
   } catch (err) {
-    console.error('Marketplace buy error:', err);
-    return res.status(500).json({ error: err.message || 'Server error processing GIGA buy' });
+    console.error('Marketplace buy error:', err.message);
+    return res.status(500).json({ error: 'Server error processing GIGA buy' });
   }
 };

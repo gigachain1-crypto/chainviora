@@ -2,3 +2,8 @@ scripts/
 start-server.bat
 .env
 .env.*
+*.sql
+supabase_incident_cleanup.sql
+README.md
+.git
+.gitignore

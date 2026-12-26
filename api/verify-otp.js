@@ -1,9 +1,12 @@
 const crypto = require('crypto');
-const { applySecurityMiddleware, isValidEmail } = require('./_security');
-
-const OTP_SECRET = process.env.OTP_SECRET || 'chainviora-secret-key-otp-2026';
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const {
+  applySecurityMiddleware,
+  isValidEmail,
+  isDisposableOrTestEmail,
+  getServerOtpSecret,
+  getServiceSupabaseClient,
+  getAnonSupabaseClient
+} = require('./_security');
 
 async function findAuthUserByEmail(supabase, cleanEmail) {
   let page = 1;
@@ -20,10 +23,10 @@ async function findAuthUserByEmail(supabase, cleanEmail) {
 }
 
 module.exports = async (req, res) => {
-  // 🔒 Rate limit: 10 verify attempts per minute per IP; skipBodySanitize preserves exact password chars
+  // Strict rate limit: 6 verify attempts per minute per IP
   const proceed = await applySecurityMiddleware(req, res, {
     endpoint: 'verify-otp',
-    rateLimit: { max: 10, windowMs: 60 * 1000 },
+    rateLimit: { max: 6, windowMs: 60 * 1000 },
     skipBodySanitize: true
   });
   if (!proceed) return;
@@ -38,6 +41,7 @@ module.exports = async (req, res) => {
     const otp = body?.otp ? body.otp.toString().trim() : '';
     const token = body?.token ? body.token.trim() : '';
     const newPassword = (typeof body?.new_password === 'string') ? body.new_password : null;
+    const purpose = newPassword !== null ? 'reset' : (body?.type === 'reset' ? 'reset' : 'signup');
 
     if (!email || !isValidEmail(email) || !otp || !token) {
       return res.status(400).json({
@@ -46,7 +50,13 @@ module.exports = async (req, res) => {
       });
     }
 
-    // OTP must be exactly 6 digits
+    if (isDisposableOrTestEmail(email)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid email domain.'
+      });
+    }
+
     if (!/^\d{6}$/.test(otp)) {
       return res.status(400).json({ success: false, message: 'OTP must be exactly 6 digits.' });
     }
@@ -66,10 +76,10 @@ module.exports = async (req, res) => {
       });
     }
 
-    // Recompute HMAC to verify authenticity (constant-time comparison prevents timing attacks)
+    const otpSecret = getServerOtpSecret();
     const computedHash = crypto
-      .createHmac('sha256', OTP_SECRET)
-      .update(`${email}:${otp}:${expiresAt}`)
+      .createHmac('sha256', otpSecret)
+      .update(`${email}:${purpose}:${otp}:${expiresAt}`)
       .digest('hex');
 
     const isValid = /^[a-f0-9]{64}$/i.test(expectedHash) &&
@@ -85,33 +95,30 @@ module.exports = async (req, res) => {
       });
     }
 
-    // ─── Optional Forgot-Password Update (Strictly gated by verified HMAC OTP above) ───
+    // ─── Forgot-Password Update (Strictly gated by verified HMAC OTP + 'reset' purpose) ───
     if (newPassword !== null) {
-      if (newPassword.length < 6) {
+      if (newPassword.length < 6 || newPassword.length > 128) {
         return res.status(400).json({
           success: false,
-          message: 'New password must be at least 6 characters long.'
+          message: 'New password must be between 6 and 128 characters.'
         });
       }
 
-      if (!SUPABASE_SERVICE_KEY) {
-        return res.status(500).json({
-          success: false,
-          message: 'Server auth key not configured for password reset.'
-        });
-      }
-
-      const { createClient } = require('@supabase/supabase-js');
-      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false }
-      });
+      const supabase = getServiceSupabaseClient();
 
       let authUser = await findAuthUserByEmail(supabase, email);
       const { data: prof } = await supabase
         .from('profiles')
-        .select('id, email, username, full_name, referral_code')
+        .select('id, email, username, full_name, referral_code, deposit_addresses')
         .ilike('email', email)
         .maybeSingle();
+
+      if (prof?.deposit_addresses?.sync_state?.account_status === 'suspended') {
+        return res.status(403).json({
+          success: false,
+          message: 'Account suspended. Contact support@chainviora.com.'
+        });
+      }
 
       if (authUser) {
         const { error: updErr } = await supabase.auth.admin.updateUserById(authUser.id, {
@@ -125,7 +132,6 @@ module.exports = async (req, res) => {
           });
         }
       } else if (prof) {
-        // Recover missing auth.users record using exact profiles.id so balances/orders remain synced
         const { data: created, error: createErr } = await supabase.auth.admin.createUser({
           id: prof.id,
           email: email,
@@ -151,6 +157,19 @@ module.exports = async (req, res) => {
         });
       }
 
+      // Sign in immediately on server so frontend receives a real Supabase JWT session
+      let session = null;
+      try {
+        const authClient = getAnonSupabaseClient();
+        const { data: signInData } = await authClient.auth.signInWithPassword({
+          email: email,
+          password: newPassword
+        });
+        if (signInData && signInData.session) {
+          session = signInData.session;
+        }
+      } catch (sErr) { }
+
       const meta = (authUser && authUser.user_metadata) || {};
       return res.status(200).json({
         success: true,
@@ -160,6 +179,7 @@ module.exports = async (req, res) => {
         username: (prof && prof.username) || meta.username || null,
         full_name: (prof && prof.full_name) || meta.full_name || null,
         referral_code: (prof && prof.referral_code) || meta.referral_code || null,
+        session,
         message: 'Password updated successfully!'
       });
     }

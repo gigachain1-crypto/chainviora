@@ -1,13 +1,13 @@
 // api/record-referral.js
-// Saves a new referral relationship when a user signs up with a referral code
+// Saves a new referral relationship once for the authenticated signed-up user
 
-const { applySecurityMiddleware, isValidEmail } = require('./_security');
-
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const {
+  applySecurityMiddleware,
+  getServiceSupabaseClient,
+  requireAuthenticatedUser
+} = require('./_security');
 
 module.exports = async (req, res) => {
-  // 🔒 Rate limit: 5 referral records per minute per IP
   const proceed = await applySecurityMiddleware(req, res, {
     endpoint: 'record-referral',
     rateLimit: { max: 5, windowMs: 60 * 1000 }
@@ -15,35 +15,52 @@ module.exports = async (req, res) => {
   if (!proceed) return;
 
   try {
-    const { referrer_code, referred_email, referred_username } = req.body;
+    const supabase = getServiceSupabaseClient();
+    const { referrer_code, referred_email, referred_username } = req.body || {};
 
-    if (!referrer_code || !referred_email) {
-      return res.status(400).json({ error: 'referrer_code and referred_email are required' });
+    const auth = await requireAuthenticatedUser(req, res, supabase, { expectedEmail: referred_email });
+    if (!auth) return;
+
+    const cleanRef = String(referrer_code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (!cleanRef || cleanRef.length < 4) {
+      return res.status(400).json({ error: 'Valid referrer_code is required' });
     }
 
-    if (!isValidEmail(referred_email)) {
-      return res.status(400).json({ error: 'Invalid email format' });
+    const profile = auth.profile;
+    const cleanEmail = auth.authEmail;
+    const cleanUsername = (profile.username || referred_username || 'Member').toString().trim().slice(0, 50);
+
+    // Prevent self-referral
+    if (profile.referral_code && profile.referral_code.toUpperCase() === cleanRef) {
+      return res.status(400).json({ error: 'Cannot use your own referral code' });
     }
 
-    const cleanRef = referrer_code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    const cleanEmail = referred_email.trim().toLowerCase();
-    const cleanUsername = referred_username ? referred_username.trim().slice(0, 50) : null;
+    // Do not overwrite an already-attributed referral
+    if (profile.referred_by) {
+      return res.status(200).json({
+        success: true,
+        already_recorded: true,
+        referrer_code: profile.referred_by
+      });
+    }
 
-    const { createClient } = require('@supabase/supabase-js');
-    const supabase = createClient(
-      SUPABASE_URL,
-      SUPABASE_SERVICE_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY'
-    );
+    // Verify referrer_code actually belongs to an existing user
+    const { data: referrerProf } = await supabase
+      .from('profiles')
+      .select('id, referral_code')
+      .eq('referral_code', cleanRef)
+      .maybeSingle();
 
-    // 1. Update referred_by in profiles for the referred user if they exist
-    try {
-      await supabase
-        .from('profiles')
-        .update({ referred_by: cleanRef })
-        .eq('email', cleanEmail);
-    } catch (e) { }
+    if (!referrerProf) {
+      return res.status(404).json({ error: 'Referral code not found' });
+    }
 
-    // 2. Insert into referrals table
+    await supabase
+      .from('profiles')
+      .update({ referred_by: cleanRef })
+      .eq('id', profile.id)
+      .is('referred_by', null);
+
     try {
       await supabase
         .from('referrals')
@@ -53,9 +70,7 @@ module.exports = async (req, res) => {
           referred_username: cleanUsername,
           created_at: new Date().toISOString()
         }, { onConflict: 'referred_email' });
-    } catch (refErr) {
-      console.warn('referrals table note:', refErr.message);
-    }
+    } catch (refErr) { }
 
     return res.status(200).json({
       success: true,

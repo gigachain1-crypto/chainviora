@@ -1,10 +1,142 @@
 // api/_security.js
 // ============================================================
-// GIGACHAIN — Centralized Security Middleware
-// Covers: Rate Limiting, CORS, Input Sanitization,
-//         XSS Prevention, SQL Injection Guards,
-//         Bot Detection, Request Size Limits
+// GIGACHAIN — Centralized Security Middleware & Auth Guard
+// Covers: Rate Limiting, Strict CORS, Input Sanitization,
+//         XSS & SQLi Guards, JWT Session Auth (Anti-IDOR),
+//         Cryptographic Secret Derivation, Scrypt Passwords
 // ============================================================
+
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { createClient } = require('@supabase/supabase-js');
+
+// Load .env cleanly for local dev without overriding production env vars
+(function ensureLocalEnv() {
+  if (process.env.VERCEL || (process.env.RESEND_API_KEY && process.env.OTP_SECRET)) return;
+  try {
+    for (const envFile of ['.env.local', '.env']) {
+      const envPath = path.resolve(__dirname, '..', envFile);
+      if (!fs.existsSync(envPath)) continue;
+      const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+      for (const l of lines) {
+        const trimmed = l.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const idx = trimmed.indexOf('=');
+        if (idx <= 0) continue;
+        const k = trimmed.slice(0, idx).trim();
+        let v = trimmed.slice(idx + 1).trim();
+        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+          v = v.slice(1, -1);
+        }
+        if (k && !process.env[k]) process.env[k] = v;
+      }
+    }
+  } catch (e) { }
+})();
+
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
+
+function getServiceKey() {
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!key) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required on server');
+  }
+  return key;
+}
+
+function getServiceSupabaseClient() {
+  return createClient(SUPABASE_URL, getServiceKey(), {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+}
+
+function getAnonSupabaseClient() {
+  return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+}
+
+// Derive high-entropy OTP signing key without relying on public hardcoded defaults
+function getServerOtpSecret() {
+  const rawEnv = (process.env.OTP_SECRET || '').trim();
+  const envOtp = rawEnv && rawEnv !== 'chainviora-secret-key-otp-2026' ? rawEnv : '';
+  const srvKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+
+  if (process.env.VERCEL && !srvKey && !envOtp) {
+    throw new Error('Server OTP secret not configured');
+  }
+  const keyMaterial = srvKey || envOtp || rawEnv;
+  if (!keyMaterial) {
+    throw new Error('OTP_SECRET or SUPABASE_SERVICE_ROLE_KEY must be configured');
+  }
+  return crypto
+    .createHmac('sha256', keyMaterial)
+    .update(`gigachain-otp-v2:${envOtp}:${srvKey ? 'srv' : 'loc'}`)
+    .digest('hex');
+}
+
+// Derive unforgeable Admin JWT signing secret combining env + service key + DB secret
+function getAdminJwtSecret(config) {
+  const rawEnv = (process.env.ADMIN_JWT_SECRET || '').trim();
+  const envJwt = rawEnv && rawEnv !== 'giga_sec_994827419827481974918729381749817293' ? rawEnv : '';
+  const srvKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const dbSecret = (config && config.jwt_secret) ? String(config.jwt_secret).trim() : '';
+
+  const parts = [envJwt, srvKey, dbSecret].filter(Boolean);
+  if (parts.length === 0) {
+    throw new Error('ADMIN_JWT_SECRET or SUPABASE_SERVICE_ROLE_KEY must be configured');
+  }
+  return crypto
+    .createHmac('sha256', parts.join('|'))
+    .update('gigachain-admin-jwt-v2')
+    .digest('hex');
+}
+
+// Password hashing with per-password random salt using scrypt
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!password || !stored || typeof stored !== 'string') return false;
+  if (stored.startsWith('scrypt$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return false;
+    const [, salt, hexHash] = parts;
+    if (!salt || !hexHash || !/^[a-f0-9]{128}$/i.test(hexHash)) return false;
+    const derived = crypto.scryptSync(String(password), salt, 64);
+    const storedBuf = Buffer.from(hexHash, 'hex');
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  }
+  // Legacy plaintext check during migration only (timing-safe length-padded comparison)
+  const a = Buffer.from(String(password), 'utf8');
+  const b = Buffer.from(String(stored), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Block obvious test/disposable/scanner domains
+const BLOCKED_EMAIL_DOMAINS = [
+  'example.com', 'example.org', 'example.net', 'test.com', 'invalid',
+  'mailinator.com', 'guerrillamail.com', 'tempmail.com', '10minutemail.com',
+  'yopmail.com', 'throwawaymail.com', 'trashmail.com', 'sharklasers.com'
+];
+
+function isDisposableOrTestEmail(email) {
+  if (!email || typeof email !== 'string') return true;
+  const clean = email.trim().toLowerCase();
+  const atIdx = clean.lastIndexOf('@');
+  if (atIdx < 1) return true;
+  const domain = clean.slice(atIdx + 1);
+  if (BLOCKED_EMAIL_DOMAINS.includes(domain)) return true;
+  if (domain.endsWith('.example') || domain.endsWith('.invalid') || domain.endsWith('.local')) return true;
+  return false;
+}
 
 // ─── In-Memory Rate Limiter (per IP per endpoint) ───────────
 const rateLimitStore = new Map();
@@ -25,13 +157,9 @@ function isRateLimited(ip, endpoint, maxRequests, windowMs) {
   }
 
   record.count++;
-  if (record.count > maxRequests) {
-    return true;
-  }
-  return false;
+  return record.count > maxRequests;
 }
 
-// Auto-cleanup old entries every 5 minutes to prevent memory leaks
 setInterval(() => {
   const now = Date.now();
   for (const [key, val] of rateLimitStore.entries()) {
@@ -39,7 +167,7 @@ setInterval(() => {
       rateLimitStore.delete(key);
     }
   }
-}, 5 * 60 * 1000);
+}, 5 * 60 * 1000).unref();
 
 // ─── Get Real Client IP ──────────────────────────────────────
 function getClientIp(req) {
@@ -62,10 +190,9 @@ const ALLOWED_ORIGINS = [
 ];
 
 function getAllowedOrigin(reqOrigin) {
-  if (!reqOrigin) return ALLOWED_ORIGINS[0];
+  if (!reqOrigin) return null;
   if (ALLOWED_ORIGINS.includes(reqOrigin)) return reqOrigin;
-  // Allow any vercel preview deployments
-  if (reqOrigin.match(/^https:\/\/chainviora-[a-z0-9-]+\.vercel\.app$/)) return reqOrigin;
+  if (/^https:\/\/chainviora-[a-z0-9-]+\.vercel\.app$/.test(reqOrigin)) return reqOrigin;
   return null;
 }
 
@@ -75,13 +202,13 @@ function setSecurityHeaders(res, reqOrigin) {
 
   if (allowedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
   res.setHeader('Access-Control-Max-Age', '86400');
 
-  // Security headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
@@ -89,55 +216,52 @@ function setSecurityHeaders(res, reqOrigin) {
   res.setHeader('Pragma', 'no-cache');
 }
 
-// ─── Input Sanitization ───────────────────────────────────────
+// ─── Input Sanitization (NO /g flag on .test() regexes!) ─────
 const XSS_PATTERNS = [
-  /<script[\s\S]*?>[\s\S]*?<\/script>/gi,
-  /javascript:/gi,
-  /on\w+\s*=/gi,
-  /<iframe[\s\S]*?>/gi,
-  /<img[^>]+onerror/gi,
-  /eval\s*\(/gi,
-  /document\.cookie/gi,
-  /window\.location/gi,
-  /<svg[\s\S]*?on\w+/gi,
-  /data:text\/html/gi
+  /<script[\s\S]*?>[\s\S]*?<\/script>/i,
+  /javascript:/i,
+  /on\w+\s*=/i,
+  /<iframe[\s\S]*?>/i,
+  /<img[^>]+onerror/i,
+  /eval\s*\(/i,
+  /document\.cookie/i,
+  /window\.location/i,
+  /<svg[\s\S]*?on\w+/i,
+  /data:text\/html/i
 ];
 
 const SQL_PATTERNS = [
-  /(\s|^)(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|EXEC|UNION|CAST|CONVERT)\s/gi,
-  /--\s/g,
-  /;\s*(DROP|DELETE|INSERT|UPDATE|CREATE|ALTER)/gi,
-  /\/\*[\s\S]*?\*\//g,
-  /xp_cmdshell/gi,
-  /INFORMATION_SCHEMA/gi,
-  /sys\.tables/gi
+  /(\s|^)(SELECT|INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|EXEC|UNION|CAST|CONVERT)\s/i,
+  /--\s/,
+  /;\s*(DROP|DELETE|INSERT|UPDATE|CREATE|ALTER)/i,
+  /\/\*[\s\S]*?\*\//,
+  /xp_cmdshell/i,
+  /INFORMATION_SCHEMA/i,
+  /sys\.tables/i
 ];
 
 function sanitizeString(str) {
   if (typeof str !== 'string') return str;
   let s = str.trim();
 
-  // Block XSS
   for (const pattern of XSS_PATTERNS) {
     if (pattern.test(s)) {
       throw new Error('SECURITY: Malicious input detected (XSS)');
     }
   }
 
-  // Block SQL injection
   for (const pattern of SQL_PATTERNS) {
     if (pattern.test(s)) {
       throw new Error('SECURITY: SQL injection attempt detected');
     }
   }
 
-  // Strip null bytes
   s = s.replace(/\0/g, '');
   return s;
 }
 
 function sanitizeObject(obj, depth = 0) {
-  if (depth > 5) return obj; // Prevent deep recursion bombs
+  if (depth > 5) return obj;
   if (obj === null || obj === undefined) return obj;
   if (typeof obj === 'string') return sanitizeString(obj);
   if (typeof obj === 'number' || typeof obj === 'boolean') return obj;
@@ -173,7 +297,7 @@ function checkBodySize(req) {
   }
 }
 
-// ─── Suspicious Bot / Attack Pattern Detection ────────────────
+// ─── Suspicious Bot / Scanner UA Detection ───────────────────
 const BOT_UA_PATTERNS = [
   /sqlmap/i, /nikto/i, /nessus/i, /masscan/i, /zgrab/i,
   /dirbuster/i, /havij/i, /acunetix/i, /nmap/i, /wget/i,
@@ -188,38 +312,109 @@ function isSuspiciousRequest(req) {
   return false;
 }
 
+// ─── JWT Session Authentication Guard (Anti-IDOR Shield) ─────
+async function requireAuthenticatedUser(req, res, supabase, options = {}) {
+  const authHeader = req.headers['authorization'] || req.headers['Authorization'] || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+
+  if (!token || token.split('.').length !== 3) {
+    res.status(401).json({
+      success: false,
+      authRequired: true,
+      error: 'Authentication required. Please log in to continue.'
+    });
+    return null;
+  }
+
+  let authUser = null;
+  try {
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data || !data.user || !data.user.id || !data.user.email) {
+      res.status(401).json({
+        success: false,
+        authRequired: true,
+        error: 'Session expired or invalid. Please log in again.'
+      });
+      return null;
+    }
+    authUser = data.user;
+  } catch (e) {
+    res.status(401).json({
+      success: false,
+      authRequired: true,
+      error: 'Could not verify session. Please try again.'
+    });
+    return null;
+  }
+
+  const authEmail = authUser.email.trim().toLowerCase();
+
+  // Reject conflicting email parameters (prevents IDOR probing)
+  const suppliedEmail = (options.expectedEmail || '').trim().toLowerCase();
+  if (suppliedEmail && suppliedEmail !== authEmail) {
+    res.status(403).json({
+      success: false,
+      error: 'Forbidden: Account email does not match signed-in session.'
+    });
+    return null;
+  }
+
+  // Fetch authoritative profile strictly by authenticated Supabase Auth UUID
+  let profile = null;
+  const { data: byId } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', authUser.id)
+    .maybeSingle();
+  profile = byId || null;
+
+  if (!profile) {
+    const { data: byEmail } = await supabase
+      .from('profiles')
+      .select('*')
+      .ilike('email', authEmail)
+      .maybeSingle();
+    profile = byEmail || null;
+  }
+
+  if (profile) {
+    const syncState = (profile.deposit_addresses && profile.deposit_addresses.sync_state) || {};
+    if (syncState.account_status === 'suspended') {
+      res.status(403).json({
+        success: false,
+        suspended: true,
+        error: 'This account is suspended due to security review. Contact support@chainviora.com.'
+      });
+      return null;
+    }
+  } else if (options.requireProfile !== false) {
+    res.status(404).json({
+      success: false,
+      error: 'User profile not found. Please sign in again.'
+    });
+    return null;
+  }
+
+  return { authUser, authEmail, profile };
+}
+
 // ─── Main Middleware Function ─────────────────────────────────
-/**
- * applySecurityMiddleware(req, res, options)
- *
- * options:
- *   - rateLimit: { max: number, windowMs: number }  default: { max: 30, windowMs: 60000 }
- *   - endpoint: string (for rate limit key)
- *   - allowGet: boolean  (default: false — only POST)
- *   - skipBodySanitize: boolean  (default: false)
- *
- * Returns false if request should be BLOCKED (response already sent).
- * Returns true if request should proceed.
- */
 async function applySecurityMiddleware(req, res, options = {}) {
   const reqOrigin = req.headers['origin'] || req.headers['referer'] || '';
   const clientIp = getClientIp(req);
 
   setSecurityHeaders(res, reqOrigin);
 
-  // OPTIONS preflight
   if (req.method === 'OPTIONS') {
     res.status(200).end();
     return false;
   }
 
-  // Block known attack bots
   if (isSuspiciousRequest(req)) {
     res.status(403).json({ error: 'Forbidden' });
     return false;
   }
 
-  // Method check
   const allowedMethods = ['POST'];
   if (options.allowGet) allowedMethods.push('GET');
   if (!allowedMethods.includes(req.method)) {
@@ -227,7 +422,6 @@ async function applySecurityMiddleware(req, res, options = {}) {
     return false;
   }
 
-  // Rate limiting
   const rlMax = (options.rateLimit && options.rateLimit.max) || 30;
   const rlWindow = (options.rateLimit && options.rateLimit.windowMs) || 60 * 1000;
   const rlEndpoint = options.endpoint || req.url || 'api';
@@ -241,7 +435,6 @@ async function applySecurityMiddleware(req, res, options = {}) {
     return false;
   }
 
-  // Body size check
   try {
     checkBodySize(req);
   } catch (e) {
@@ -249,7 +442,6 @@ async function applySecurityMiddleware(req, res, options = {}) {
     return false;
   }
 
-  // Input sanitization (POST body)
   if (req.method === 'POST' && req.body && !options.skipBodySanitize) {
     try {
       req.body = sanitizeObject(req.body);
@@ -260,10 +452,20 @@ async function applySecurityMiddleware(req, res, options = {}) {
     }
   }
 
-  return true; // All checks passed — proceed
+  return true;
 }
 
 module.exports = {
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY,
+  getServiceSupabaseClient,
+  getAnonSupabaseClient,
+  getServerOtpSecret,
+  getAdminJwtSecret,
+  hashPassword,
+  verifyPassword,
+  isDisposableOrTestEmail,
+  requireAuthenticatedUser,
   applySecurityMiddleware,
   isValidEmail,
   sanitizeString,

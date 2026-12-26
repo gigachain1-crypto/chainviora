@@ -1,13 +1,13 @@
 // api/get-referrals.js
-// Fetches the full list of users referred by a user's referral code with username, email, and deposit/bonus status
+// Fetches authenticated user's referred friends list & bonus qualification status
 
-const { applySecurityMiddleware } = require('./_security');
-
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const {
+  applySecurityMiddleware,
+  getServiceSupabaseClient,
+  requireAuthenticatedUser
+} = require('./_security');
 
 module.exports = async (req, res) => {
-  // 🔒 Rate limit: 20 requests per minute, allow GET
   const proceed = await applySecurityMiddleware(req, res, {
     endpoint: 'get-referrals',
     allowGet: true,
@@ -16,20 +16,30 @@ module.exports = async (req, res) => {
   if (!proceed) return;
 
   try {
-    const code = req.query?.ref_code || req.body?.ref_code || '';
-    if (!code) {
-      return res.status(400).json({ error: 'ref_code is required' });
+    const supabase = getServiceSupabaseClient();
+    const auth = await requireAuthenticatedUser(req, res, supabase);
+    if (!auth) return;
+
+    const profile = auth.profile;
+    const ownRefCode = profile.referral_code ? profile.referral_code.trim().toUpperCase().slice(0, 6) : '';
+    const requestedCode = (req.query?.ref_code || req.body?.ref_code || ownRefCode).toString().trim().toUpperCase().slice(0, 6);
+
+    if (!ownRefCode) {
+      return res.status(200).json({
+        success: true,
+        referrer_code: '',
+        referrals: [],
+        total_invited: 0,
+        total_earned: 0
+      });
     }
 
-    const cleanRef = code.trim().toUpperCase().slice(0, 6);
+    if (requestedCode && requestedCode !== ownRefCode) {
+      return res.status(403).json({ error: 'Forbidden: Cannot view another user referral list.' });
+    }
 
-    const { createClient } = require('@supabase/supabase-js');
-    const supabase = createClient(
-      SUPABASE_URL,
-      SUPABASE_SERVICE_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY'
-    );
+    const cleanRef = ownRefCode;
 
-    // 1. Fetch from referrals table
     let refList = [];
     try {
       const { data: rows } = await supabase
@@ -40,7 +50,6 @@ module.exports = async (req, res) => {
       if (rows) refList = rows;
     } catch (e) { }
 
-    // 2. Fetch from profiles table where referred_by = cleanRef (cross-verify)
     try {
       const { data: profiles } = await supabase
         .from('profiles')
@@ -78,9 +87,17 @@ module.exports = async (req, res) => {
       const deposited = parseFloat(item.deposit_amount || 0) >= 30 || item.bonus_awarded === true;
       if (deposited) totalEarned += 5.00;
 
+      // Mask referred email partially for privacy while retaining recognizability
+      const rawEmail = String(item.referred_email || '');
+      let displayEmail = rawEmail;
+      const atIdx = rawEmail.indexOf('@');
+      if (atIdx > 2) {
+        displayEmail = rawEmail.slice(0, 2) + '***' + rawEmail.slice(atIdx);
+      }
+
       return {
         username: item.referred_username || 'Member',
-        email: item.referred_email,
+        email: displayEmail,
         date: item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recent',
         deposit_amount: parseFloat(item.deposit_amount || 0),
         bonus_awarded: deposited,
@@ -99,6 +116,6 @@ module.exports = async (req, res) => {
 
   } catch (err) {
     console.error('get-referrals error:', err.message);
-    return res.status(500).json({ error: 'Internal server error', message: err.message });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };

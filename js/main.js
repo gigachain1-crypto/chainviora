@@ -705,6 +705,15 @@ function initAuthModal() {
           passwordUpdated: new Date().toISOString()
         };
 
+        if (window.gigachainAuth && typeof window.gigachainAuth.saveSession === 'function') {
+          window.gigachainAuth.saveSession(verifyData.session, { id: storedUserId, email: email });
+        } else if (verifyData.session && verifyData.session.access_token) {
+          localStorage.setItem('giga_access_token', verifyData.session.access_token);
+          if (verifyData.session.refresh_token) localStorage.setItem('giga_refresh_token', verifyData.session.refresh_token);
+          if (verifyData.session.expires_at) localStorage.setItem('giga_token_expires_at', String(verifyData.session.expires_at));
+          if (storedUserId) localStorage.setItem('supabase_user_id', storedUserId);
+        }
+
         localStorage.setItem('gigachain_current_user', JSON.stringify(userSession));
         localStorage.setItem('gigachain_username', storedUsername);
 
@@ -863,11 +872,13 @@ function initAuthModal() {
       try {
         let user = null;
         let loginProfile = null;
+        let loginSession = null;
 
         try {
           if (window.gigachainAuth && typeof window.gigachainAuth.signIn === 'function') {
             const data = await window.gigachainAuth.signIn(email, password);
             user = data.user;
+            loginSession = data.session || null;
             loginProfile = data.profile || null;
           } else {
             // Server-side login proxy fallback (works on all networks & auto-confirms)
@@ -881,6 +892,7 @@ function initAuthModal() {
               throw new Error(authData.error || authData.message || 'Invalid login credentials');
             }
             user = authData.user;
+            loginSession = authData.session || null;
             loginProfile = authData.profile || null;
           }
           if (!user) throw new Error('No user returned from authentication.');
@@ -902,6 +914,7 @@ function initAuthModal() {
                 throw new Error(confirmLoginData.error || confirmLoginData.message || 'Retry failed after confirm.');
               }
               user = confirmLoginData.user;
+              loginSession = confirmLoginData.session || null;
               loginProfile = confirmLoginData.profile || null;
             } catch (retryErr) {
               showToast(retryErr.message || 'Incorrect email or password. Please try again.', 'error');
@@ -977,6 +990,15 @@ function initAuthModal() {
           usdtBalance: 0.00,
           loginTime: new Date().toISOString()
         };
+
+        if (window.gigachainAuth && typeof window.gigachainAuth.saveSession === 'function') {
+          window.gigachainAuth.saveSession(loginSession, { id: userSession.id, email: email });
+        } else if (loginSession && loginSession.access_token) {
+          localStorage.setItem('giga_access_token', loginSession.access_token);
+          if (loginSession.refresh_token) localStorage.setItem('giga_refresh_token', loginSession.refresh_token);
+          if (loginSession.expires_at) localStorage.setItem('giga_token_expires_at', String(loginSession.expires_at));
+          if (userSession.id) localStorage.setItem('supabase_user_id', userSession.id);
+        }
 
         localStorage.setItem('gigachain_current_user', JSON.stringify(userSession));
         localStorage.setItem('gigachain_username', storedUsername);
@@ -1101,11 +1123,13 @@ function initAuthModal() {
 
       try {
         let user = null;
+        let signUpSession = null;
         if (window.gigachainAuth) {
           try {
             // ✅ Pass autoUsername and newReferralCode to Supabase — stored in user_metadata permanently
             const data = await window.gigachainAuth.signUp(email, password, fullName, autoUsername, newReferralCode);
             user = data.user;
+            signUpSession = data.session || null;
           } catch (signUpErr) {
             const errMsg = (signUpErr.message || '').toLowerCase();
             if (errMsg.includes('already registered') || errMsg.includes('already exists')) {
@@ -1125,7 +1149,7 @@ function initAuthModal() {
           user = { email: email, user_metadata: { full_name: fullName, username: autoUsername, referral_code: newReferralCode } };
         }
 
-        // ✅ Auto-confirm email via backend and lock permanent username in DB
+        // ✅ Auto-confirm email via backend (with verified signup OTP) and lock permanent username in DB
         try {
           await fetch('/api/confirm-email', {
             method: 'POST',
@@ -1133,11 +1157,35 @@ function initAuthModal() {
             body: JSON.stringify({
               email: email,
               username: autoUsername,
-              referral_code: newReferralCode
+              referral_code: newReferralCode,
+              otp: enteredOtp,
+              otp_token: window.chainvioraOtpToken
             })
           });
         } catch (confirmErr) {
           console.warn('Auto-confirm skipped:', confirmErr.message);
+        }
+
+        // ✅ Ensure new signup receives a signed Supabase JWT session before entering dashboard
+        if (!signUpSession || !signUpSession.access_token) {
+          try {
+            if (window.gigachainAuth && typeof window.gigachainAuth.signIn === 'function') {
+              const signInRes = await window.gigachainAuth.signIn(email, password);
+              if (signInRes?.user) user = signInRes.user;
+              if (signInRes?.session) signUpSession = signInRes.session;
+            }
+          } catch (autoLoginErr) {
+            console.warn('Post-signup signIn notice:', autoLoginErr.message);
+          }
+        }
+
+        if (window.gigachainAuth && typeof window.gigachainAuth.saveSession === 'function') {
+          window.gigachainAuth.saveSession(signUpSession, user);
+        } else if (signUpSession && signUpSession.access_token) {
+          localStorage.setItem('giga_access_token', signUpSession.access_token);
+          if (signUpSession.refresh_token) localStorage.setItem('giga_refresh_token', signUpSession.refresh_token);
+          if (signUpSession.expires_at) localStorage.setItem('giga_token_expires_at', String(signUpSession.expires_at));
+          if (user && user.id) localStorage.setItem('supabase_user_id', user.id);
         }
 
         const refInput = document.getElementById('signupReferralInput');
@@ -1168,10 +1216,14 @@ function initAuthModal() {
             localStorage.setItem(`chainviora_ref_list_${refCodeEntered}`, JSON.stringify(refList));
           }
 
-          // Call backend API to record referral in Supabase permanently
+          // Call backend API to record referral in Supabase permanently (authenticated with new user's JWT)
+          const refHeaders = { 'Content-Type': 'application/json' };
+          const refToken = (signUpSession && signUpSession.access_token) || localStorage.getItem('giga_access_token');
+          if (refToken) refHeaders['Authorization'] = `Bearer ${refToken}`;
+
           fetch('/api/record-referral', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: refHeaders,
             body: JSON.stringify({
               referrer_code: refCodeEntered,
               referred_email: email,
@@ -1181,6 +1233,7 @@ function initAuthModal() {
         }
 
         const userSession = {
+          id: user?.id || localStorage.getItem('supabase_user_id') || null,
           email: email,
           username: autoUsername,
           referralCode: newReferralCode,

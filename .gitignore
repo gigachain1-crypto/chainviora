@@ -3,4 +3,5 @@ node_modules/
 Thumbs.db
 *.log
 .env
-
+.env.*
+supabase_incident_cleanup.sql

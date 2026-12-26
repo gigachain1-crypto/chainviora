@@ -70,10 +70,126 @@ function getOrCreateUserId() {
 
 const GIGA_PRICE = 30.00;
 
+// ─── Secure Auth Session Helpers (JWT Bearer + Auto-Refresh) ─────────────────
+function getStoredAccessToken() {
+  try {
+    const direct = localStorage.getItem('giga_access_token');
+    if (direct && direct.split('.').length === 3) return direct;
+    const sbRaw = localStorage.getItem('sb-bhcddgzlzyzovecccmrj-auth-token');
+    if (sbRaw) {
+      const parsed = JSON.parse(sbRaw);
+      if (parsed && parsed.access_token) return parsed.access_token;
+    }
+  } catch (e) { }
+  return null;
+}
+
+function saveDashboardAuthTokens(session, user) {
+  try {
+    if (session && session.access_token) {
+      localStorage.setItem('giga_access_token', session.access_token);
+      if (session.refresh_token) localStorage.setItem('giga_refresh_token', session.refresh_token);
+      if (session.expires_at) {
+        localStorage.setItem('giga_token_expires_at', String(session.expires_at));
+      } else if (session.expires_in) {
+        localStorage.setItem('giga_token_expires_at', String(Math.floor(Date.now() / 1000) + Number(session.expires_in)));
+      }
+    }
+    if (user && user.id) {
+      localStorage.setItem('supabase_user_id', user.id);
+    }
+  } catch (e) { }
+}
+
+function clearDashboardSessionAndRedirect(reason) {
+  try {
+    localStorage.removeItem('giga_access_token');
+    localStorage.removeItem('giga_refresh_token');
+    localStorage.removeItem('giga_token_expires_at');
+    localStorage.removeItem('supabase_user_id');
+    localStorage.removeItem('gigachain_current_user');
+    localStorage.removeItem('gigachain_username');
+  } catch (e) { }
+  if (!window._redirectingToAuth) {
+    window._redirectingToAuth = true;
+    try { showToast(reason || 'Session expired. Please log in again.', 'error'); } catch (e) { }
+    setTimeout(() => { window.location.href = 'index.html'; }, 700);
+  }
+}
+
+async function refreshDashboardAccessToken() {
+  if (window._gigaTokenRefreshPromise) return window._gigaTokenRefreshPromise;
+  const refreshToken = localStorage.getItem('giga_refresh_token');
+  if (!refreshToken) return null;
+
+  window._gigaTokenRefreshPromise = (async () => {
+    try {
+      const res = await fetch('/api/confirm-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'refresh', refresh_token: refreshToken })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data && data.success && data.session && data.session.access_token) {
+        saveDashboardAuthTokens(data.session, data.user);
+        return data.session.access_token;
+      }
+      return null;
+    } catch (e) {
+      return null;
+    } finally {
+      window._gigaTokenRefreshPromise = null;
+    }
+  })();
+
+  return window._gigaTokenRefreshPromise;
+}
+
+async function authFetch(url, options = {}) {
+  let token = getStoredAccessToken();
+  const expiresAt = parseInt(localStorage.getItem('giga_token_expires_at') || '0', 10);
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (!token || (expiresAt > 0 && nowSec >= expiresAt - 90)) {
+    const refreshed = await refreshDashboardAccessToken();
+    if (refreshed) token = refreshed;
+  }
+
+  if (!token) {
+    clearDashboardSessionAndRedirect('Security upgrade: Please sign in to verify your session.');
+    throw new Error('Authentication required');
+  }
+
+  const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+  let res = await fetch(url, { ...options, headers });
+
+  if (res.status === 401) {
+    const refreshed = await refreshDashboardAccessToken();
+    if (refreshed) {
+      const retryHeaders = { ...(options.headers || {}), Authorization: `Bearer ${refreshed}` };
+      res = await fetch(url, { ...options, headers: retryHeaders });
+    }
+    if (res.status === 401) {
+      clearDashboardSessionAndRedirect('Your session expired. Please sign in again.');
+    }
+  }
+
+  return res;
+}
+
 /* --------------------------------------------------------------------------
    1. User Session & Balance Display
    -------------------------------------------------------------------------- */
 function initDashboardUser() {
+  // Verify valid signed session exists before initializing dashboard
+  const savedUserCheck = localStorage.getItem('gigachain_current_user');
+  const hasAnyToken = Boolean(getStoredAccessToken() || localStorage.getItem('giga_refresh_token'));
+  if (!savedUserCheck || !hasAnyToken) {
+    clearDashboardSessionAndRedirect('Please sign in to access your dashboard.');
+    return;
+  }
+
   // Set persistent user ID first
   currentUser.id = getOrCreateUserId();
 
@@ -185,11 +301,15 @@ function initDashboardUser() {
   async function syncCrossDeviceState() {
     if (!currentUser.email || window._isExecutingBuyGiga) return;
     try {
-      const res = await fetch(`/api/update-balance?email=${encodeURIComponent(currentUser.email)}`);
+      const res = await authFetch(`/api/update-balance?email=${encodeURIComponent(currentUser.email)}`);
       if (!res.ok) return;
       const data = await res.json();
       if (window._isExecutingBuyGiga) return;
       if (data && data.success) {
+        if (data.user_id) {
+          currentUser.id = data.user_id;
+          localStorage.setItem('supabase_user_id', data.user_id);
+        }
         // 1. Username sync
         if (data.username && data.username !== currentUser.username) {
           currentUser.username = data.username;
@@ -300,6 +420,10 @@ function initDashboardUser() {
 
       localStorage.removeItem('gigachain_current_user');
       localStorage.removeItem('gigachain_username');
+      localStorage.removeItem('giga_access_token');
+      localStorage.removeItem('giga_refresh_token');
+      localStorage.removeItem('giga_token_expires_at');
+      localStorage.removeItem('supabase_user_id');
       try { sessionStorage.removeItem('giga_active_nav_tab'); } catch (e) { }
 
       // Sign out from Supabase (capped at 1.2s so slow network never blocks redirect)
@@ -338,15 +462,13 @@ async function syncBalanceToSupabase(action = 'update', amount = 0) {
       if (savedTxs) activities = JSON.parse(savedTxs);
     } catch (e) { }
 
-    const res = await fetch('/api/update-balance', {
+    const res = await authFetch('/api/update-balance', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         user_id: localStorage.getItem('supabase_user_id') || currentUser.id,
         email: currentUser.email,
         username: currentUser.username,
-        pending_sells: pendingSells,
-        activities: activities,
         action,
         amount: amount || 0
       })
@@ -370,7 +492,7 @@ async function recordTxToSupabase(type, amountUsdt, amountGiga, orderId, notes, 
   try {
     const supabaseUserId = localStorage.getItem('supabase_user_id') || currentUser.id;
     if (!supabaseUserId && !currentUser.email) return;
-    await fetch('/api/record-transaction', {
+    await authFetch('/api/record-transaction', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -617,7 +739,7 @@ function initDepositModal() {
         return;
       }
 
-      const response = await fetch('/api/get-deposit-address', {
+      const response = await authFetch('/api/get-deposit-address', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -767,7 +889,7 @@ function initDepositModal() {
       const addr = (addrInput && addrInput.value) ? addrInput.value : (addressesCache[curKey] || '0x9Ca60E989A9E8ce08dCFEfcC108A952cEe4f517b');
 
       try {
-        const res = await fetch('/api/check-deposit-status', {
+        const res = await authFetch('/api/check-deposit-status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -816,7 +938,8 @@ function initDepositModal() {
               rawAmount: creditedAmt,
               txHash: data.tx_hash || generateTxHash(),
               status: 'Completed',
-              notes: `On-chain deposit via ${meta.name || 'BEP20'} (Status: Confirmed)`
+              notes: `On-chain deposit via ${meta.name || 'BEP20'} (Status: Confirmed)`,
+              skipServerRecord: true
             });
             syncBalanceToSupabase('deposit_confirmed');
 
@@ -882,7 +1005,7 @@ function initDepositModal() {
 
     if (!pId) return;
 
-    fetch('/api/check-deposit-status', {
+    authFetch('/api/check-deposit-status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -928,7 +1051,8 @@ function initDepositModal() {
               rawAmount: creditedAmt,
               txHash: data.tx_hash || generateTxHash(),
               status: 'Completed',
-              notes: `On-chain deposit verified & credited automatically`
+              notes: `On-chain deposit verified & credited automatically`,
+              skipServerRecord: true
             });
             syncBalanceToSupabase('deposit_confirmed');
 
@@ -1103,7 +1227,7 @@ function initWithdrawModal() {
       `;
 
       try {
-        const response = await fetch('/api/send-otp', {
+        const response = await authFetch('/api/send-otp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: email, type: 'withdrawal' })
@@ -1228,8 +1352,8 @@ function initWithdrawModal() {
       }
 
       try {
-        // Server-Authoritative OTP-Verified Withdrawal (verifies HMAC token + atomic profit lock + single-use replay guard)
-        const wRes = await fetch('/api/update-balance', {
+        // Server-Authoritative OTP-Verified Withdrawal (verifies JWT + HMAC token + atomic profit lock + single-use replay guard)
+        const wRes = await authFetch('/api/update-balance', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1664,8 +1788,8 @@ function renderUserTransactionsTable() {
         <td class="py-3.5 px-4 font-bold text-slate-800">${escapeHtml(tx.asset || 'USDT')}</td>
         <td class="py-3.5 px-4 font-mono ${amountClass}">${escapeHtml(amountStr)}</td>
         <td class="py-3.5 px-4 font-mono text-slate-500">
-          <button type="button" onclick="navigator.clipboard.writeText('${hash}').then(() => showToast('Tx Hash copied: ${shortHash} 📋', 'success'))" title="Click to copy full hash: ${hash}" class="inline-flex items-center gap-1 hover:text-amber-600 transition-colors cursor-pointer group">
-            <span>${shortHash}</span>
+          <button type="button" data-hash="${escapeHtml(hash)}" onclick="navigator.clipboard.writeText(this.dataset.hash).then(() => showToast('Tx Hash copied 📋', 'success'))" title="Click to copy full hash: ${escapeHtml(hash)}" class="inline-flex items-center gap-1 hover:text-amber-600 transition-colors cursor-pointer group">
+            <span>${escapeHtml(shortHash)}</span>
             <svg class="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
           </button>
         </td>
@@ -1684,7 +1808,7 @@ async function syncTransactionsFromDb() {
     const uid = currentUser.id || localStorage.getItem('supabase_user_id');
     if (!email && !uid) return;
 
-    const res = await fetch(`/api/record-transaction?email=${encodeURIComponent(email || '')}&user_id=${encodeURIComponent(uid || '')}`);
+    const res = await authFetch(`/api/record-transaction?email=${encodeURIComponent(email || '')}&user_id=${encodeURIComponent(uid || '')}`);
     if (!res.ok) return;
 
     const json = await res.json();
@@ -1926,7 +2050,7 @@ function showToast(message, type = 'info') {
   toast.className = `flex items-center gap-3 bg-white border-2 ${borderClass} px-4 py-3 rounded-xl shadow-2xl text-slate-800 text-sm font-medium transform transition-all duration-300 translate-y-2 opacity-0 pointer-events-auto`;
   toast.innerHTML = `
     ${iconSvg}
-    <span>${message}</span>
+    <span>${escapeHtml(message)}</span>
   `;
 
   container.appendChild(toast);
@@ -2001,7 +2125,7 @@ function initReferralSystem() {
 
     // 2. Fetch from backend API
     try {
-      const res = await fetch(`/api/get-referrals?ref_code=${currentUser.referralCode}`);
+      const res = await authFetch(`/api/get-referrals?ref_code=${currentUser.referralCode}`);
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.referrals)) {
@@ -2098,11 +2222,11 @@ function initReferralSystem() {
         <td class="py-3 px-3">
           <div class="flex items-center gap-2.5">
             <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-amber-400 to-amber-600 text-white font-black flex items-center justify-center text-[10px] shadow-2xs shrink-0">
-              ${username.slice(0, 2).toUpperCase()}
+              ${escapeHtml(username.slice(0, 2).toUpperCase())}
             </div>
             <div class="min-w-0">
-              <div class="font-bold text-slate-800 text-xs truncate">${username}</div>
-              <div class="text-[11px] text-slate-400 font-mono truncate">${email}</div>
+              <div class="font-bold text-slate-800 text-xs truncate">${escapeHtml(username)}</div>
+              <div class="text-[11px] text-slate-400 font-mono truncate">${escapeHtml(email)}</div>
             </div>
           </div>
         </td>
@@ -2110,7 +2234,7 @@ function initReferralSystem() {
           <span class="font-mono font-bold ${depositAmt > 0 ? 'text-emerald-700' : 'text-slate-400'} text-xs">
             $${depositAmt.toFixed(2)}
           </span>
-          <div class="text-[9px] text-slate-400">${date}</div>
+          <div class="text-[9px] text-slate-400">${escapeHtml(date)}</div>
         </td>
         <td class="py-3 px-3 text-right">
           ${isQualified
@@ -2326,7 +2450,7 @@ function initBuySellMarket() {
       poolTableBody.innerHTML = `
         <tr>
           <td colspan="4" class="py-6 text-center text-slate-400">
-            No orders found matching "${filterQuery}".
+            No orders found matching "${escapeHtml(filterQuery)}".
           </td>
         </tr>
       `;
@@ -2341,17 +2465,17 @@ function initBuySellMarket() {
         <td class="py-3 px-4 font-bold text-slate-800">
           <span class="inline-flex items-center gap-1.5">
             <span class="w-5 h-5 rounded-full bg-amber-500 text-white text-[10px] font-black flex items-center justify-center shadow-xs">G</span>
-            <span>${item.amount} GIGA</span>
+            <span>${escapeHtml(item.amount)} GIGA</span>
           </span>
         </td>
         <td class="py-3 px-4 font-mono font-bold text-emerald-700">$${item.price.toFixed(2)}</td>
         <td class="py-3 px-4">
           <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-            ${item.status}
+            ${escapeHtml(item.status)}
           </span>
         </td>
         <td class="py-3 px-4 text-right">
-          <button type="button" data-id="${item.id}" ${lockButtons ? 'disabled' : ''}
+          <button type="button" data-id="${escapeHtml(item.id)}" ${lockButtons ? 'disabled' : ''}
             class="buy-unit-btn px-3.5 py-1.5 rounded-lg btn-rainbow-glow text-xs font-bold shadow-xs ${lockButtons ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}">
             Buy ($30)
           </button>
@@ -2415,10 +2539,10 @@ function initBuySellMarket() {
             </div>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="font-mono font-bold text-slate-900 text-xs">${item.orderId}</span>
+                <span class="font-mono font-bold text-slate-900 text-xs">${escapeHtml(item.orderId)}</span>
                 <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded border border-emerald-200">1 GIGA</span>
               </div>
-              <p class="text-[10px] text-slate-500">${item.completedAt || item.timestamp}</p>
+              <p class="text-[10px] text-slate-500">${escapeHtml(item.completedAt || item.timestamp)}</p>
             </div>
           </div>
           <div class="text-right">
@@ -2439,10 +2563,10 @@ function initBuySellMarket() {
             </div>
             <div>
               <div class="flex items-center gap-1.5">
-                <span class="font-mono font-bold text-slate-900 text-xs">${item.orderId}</span>
+                <span class="font-mono font-bold text-slate-900 text-xs">${escapeHtml(item.orderId)}</span>
                 <span class="text-[10px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">1 GIGA</span>
               </div>
-              <p class="text-[10px] text-slate-400">${item.timestamp} • Unit: $30.00</p>
+              <p class="text-[10px] text-slate-400">${escapeHtml(item.timestamp)} • Unit: $30.00</p>
             </div>
           </div>
           <div class="text-right">
@@ -2502,8 +2626,8 @@ function initBuySellMarket() {
         : `${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       const backgroundOrderId = `GIGA-ORD-${uniqueSuffix}`;
 
-      // ✅ Server-First Authoritative Purchase (atomic balance lock + idempotency key + single tx)
-      const buyRes = await fetch('/api/marketplace-buy', {
+      // ✅ Server-First Authoritative Purchase (JWT auth + atomic balance lock + idempotency key + single tx)
+      const buyRes = await authFetch('/api/marketplace-buy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2610,7 +2734,7 @@ function initBuySellMarket() {
       const uid = currentUser.id || localStorage.getItem('supabase_user_id');
       if (!email && !uid) return;
 
-      const res = await fetch(`/api/get-marketplace-orders?email=${encodeURIComponent(email || '')}&user_id=${encodeURIComponent(uid || '')}`);
+      const res = await authFetch(`/api/get-marketplace-orders?email=${encodeURIComponent(email || '')}&user_id=${encodeURIComponent(uid || '')}`);
       if (!res.ok) return;
       const json = await res.json();
       if (json.success && Array.isArray(json.orders) && !isExecutingBuy) {
@@ -3110,7 +3234,7 @@ function initUserProfileModal() {
 
     // Fetch live fresh profile details from server
     if (currentUser.email) {
-      fetch(`/api/update-balance?email=${encodeURIComponent(currentUser.email)}`)
+      authFetch(`/api/update-balance?email=${encodeURIComponent(currentUser.email)}`)
         .then(r => r.json())
         .then(d => {
           if (d && d.success) {

@@ -1,35 +1,24 @@
 // api/admin.js
 // GIGACHAIN Unified High-Security Serverless Administration Gateway
-// Handles Auth, Google 2FA (RFC 6238 TOTP), Real-time Users, Deposits, Withdrawals, Buy/Sell, Staff RBAC, and Notifications
+// - Reads/writes locked public.admin_settings table (isolated from public.transactions)
+// - Cryptographic JWT signing derived from DB secret + ADMIN_JWT_SECRET + SUPABASE_SERVICE_ROLE_KEY
+// - Token versioning (revokes all previous admin JWTs on password or 2FA change)
+// - Scrypt password hashing, 2FA RFC 6238 TOTP, brute-force IP lockout, Audit Logging
 
 const crypto = require('crypto');
 const https = require('https');
-const fs = require('fs');
-const path = require('path');
-const { createClient } = require('@supabase/supabase-js');
-const { isRateLimited, getClientIp } = require('./_security');
-
-// Auto-load .env for local execution if not in production
-if (!process.env.RESEND_API_KEY) {
-  try {
-    const envPath = path.resolve(__dirname, '../.env');
-    if (fs.existsSync(envPath)) {
-      const envLines = fs.readFileSync(envPath, 'utf8').split('\n');
-      envLines.forEach(l => {
-        const idx = l.indexOf('=');
-        if (idx > 0) {
-          const k = l.slice(0, idx).trim();
-          const v = l.slice(idx + 1).trim();
-          if (k && !process.env[k]) process.env[k] = v;
-        }
-      });
-    }
-  } catch (e) { }
-}
-
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const {
+  isRateLimited,
+  getClientIp,
+  getServiceSupabaseClient,
+  getAdminJwtSecret,
+  hashPassword,
+  verifyPassword,
+  sanitizeObject
+} = require('./_security');
 
 function sendResendEmail(payload) {
+  const RESEND_API_KEY = process.env.RESEND_API_KEY;
   if (!RESEND_API_KEY) return Promise.resolve({ status: 500, error: 'No RESEND_API_KEY' });
   return new Promise((resolve) => {
     const dataString = JSON.stringify(payload);
@@ -59,9 +48,28 @@ function sendResendEmail(payload) {
   });
 }
 
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://bhcddgzlzyzovecccmrj.supabase.co';
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
-const JWT_SECRET = process.env.ADMIN_JWT_SECRET || 'giga_sec_994827419827481974918729381749817293';
+// Track failed admin logins per IP in memory (locks out 15 min after 5 bad tries)
+const failedLoginTracker = new Map();
+function isLoginLocked(ip) {
+  const rec = failedLoginTracker.get(ip);
+  if (!rec) return false;
+  if (rec.lockedUntil && Date.now() < rec.lockedUntil) return true;
+  if (rec.lockedUntil && Date.now() >= rec.lockedUntil) {
+    failedLoginTracker.delete(ip);
+  }
+  return false;
+}
+function recordFailedLogin(ip) {
+  const rec = failedLoginTracker.get(ip) || { count: 0, lockedUntil: 0 };
+  rec.count++;
+  if (rec.count >= 5) {
+    rec.lockedUntil = Date.now() + 15 * 60 * 1000;
+  }
+  failedLoginTracker.set(ip, rec);
+}
+function clearFailedLogin(ip) {
+  failedLoginTracker.delete(ip);
+}
 
 // ─── Pure Node.js RFC 6238 TOTP (Google Authenticator) ──────────────────────
 function base32toHex(base32) {
@@ -119,70 +127,101 @@ function generateBase32Secret(length = 16) {
   return secret;
 }
 
-// ─── HMAC-SHA256 Token Helpers ──────────────────────────────────────────────
-function signToken(payload) {
+// ─── Timing-Safe HMAC-SHA256 Token Helpers ───────────────────────────────────
+function signToken(payload, config) {
+  const jwtSecret = getAdminJwtSecret(config);
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
+  const sig = crypto.createHmac('sha256', jwtSecret).update(`${header}.${body}`).digest('base64url');
   return `${header}.${body}.${sig}`;
 }
 
-function verifyToken(token) {
+function verifyToken(token, config) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [header, body, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(`${header}.${body}`).digest('base64url');
-  if (sig !== expectedSig) return null;
+  const jwtSecret = getAdminJwtSecret(config);
+  const expectedSig = crypto.createHmac('sha256', jwtSecret).update(`${header}.${body}`).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    const expectedVer = (config && config.token_version) || 1;
+    if ((payload.ver || 1) !== expectedVer) return null;
     return payload;
   } catch (e) {
     return null;
   }
 }
 
-// ─── Database Config Storage Helper ─────────────────────────────────────────
+// ─── Isolated Admin Config Storage Helper ────────────────────────────────────
 async function getAdminConfig(supabase) {
+  // Primary: dedicated locked admin_settings table
+  try {
+    const { data, error } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'main')
+      .maybeSingle();
+
+    if (!error && data && data.value) {
+      const cfg = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+      if (!cfg.jwt_secret) cfg.jwt_secret = crypto.randomBytes(32).toString('hex');
+      if (!cfg.token_version) cfg.token_version = 1;
+      return cfg;
+    }
+  } catch (e) { }
+
+  // Transition fallback: read legacy row ONLY if admin_settings table isn't created yet
   try {
     const { data } = await supabase
       .from('transactions')
-      .select('*')
+      .select('notes')
       .eq('tx_hash', 'system_admin_config')
       .maybeSingle();
 
     if (data && data.notes) {
-      return JSON.parse(data.notes);
+      const cfg = JSON.parse(data.notes);
+      if (!cfg.jwt_secret) cfg.jwt_secret = crypto.randomBytes(32).toString('hex');
+      if (!cfg.token_version) cfg.token_version = 1;
+      return cfg;
     }
   } catch (e) {
-    console.warn('getAdminConfig error:', e.message);
+    console.error('getAdminConfig error:', e.message);
   }
 
-  // Fallback initial config
-  return {
-    admin_username: 'Gigaadmin',
-    admin_password: 'Giga@1166',
-    two_factor_enabled: false,
-    two_factor_secret: null,
-    staff: [],
-    notifications: [
-      {
-        id: 'notif_welcome',
-        title: 'Welcome to GIGACHAIN Network',
-        type: 'Network Announcement',
-        message: 'All deposit verifications, GIGA buy orders, and auto-matching sell queues are fully operational.',
-        created_at: new Date().toISOString()
-      }
-    ],
-    updated_at: new Date().toISOString()
-  };
+  // Fail closed — never return hardcoded admin passwords
+  return null;
 }
 
 async function saveAdminConfig(supabase, config) {
   config.updated_at = new Date().toISOString();
-  const notesStr = JSON.stringify(config);
+  if (!config.jwt_secret) config.jwt_secret = crypto.randomBytes(32).toString('hex');
+  if (!config.token_version) config.token_version = 1;
 
+  // Attempt isolated admin_settings upsert first
+  const { error: settingsErr } = await supabase
+    .from('admin_settings')
+    .upsert({
+      key: 'main',
+      value: config,
+      updated_at: config.updated_at
+    }, { onConflict: 'key' });
+
+  if (!settingsErr) {
+    // Clean up legacy config row from transactions if migration complete
+    try {
+      await supabase.from('transactions').delete().eq('tx_hash', 'system_admin_config');
+    } catch (e) { }
+    return;
+  }
+
+  // If admin_settings table has not yet been created via SQL migration, update legacy row cleanly
+  const notesStr = JSON.stringify(config);
   const { data: existing } = await supabase
     .from('transactions')
     .select('id')
@@ -194,23 +233,24 @@ async function saveAdminConfig(supabase, config) {
       .from('transactions')
       .update({ notes: notesStr, status: 'active' })
       .eq('tx_hash', 'system_admin_config');
-  } else {
-    const { data: prof } = await supabase.from('profiles').select('id').limit(1).maybeSingle();
-    await supabase.from('transactions').insert({
-      user_id: prof ? prof.id : '00000000-0000-0000-0000-000000000000',
-      type: 'admin_config',
-      status: 'active',
-      tx_hash: 'system_admin_config',
-      notes: notesStr,
-      amount_usdt: 0,
-      amount_giga: 0
-    });
   }
 }
 
-// ─── Main Serverless Function ───────────────────────────────────────────────
+async function writeAuditLog(supabase, actor, action, ip, targetId, details) {
+  console.log(`[ADMIN_AUDIT] ${new Date().toISOString()} actor=${actor} action=${action} target=${targetId || '-'} ip=${ip}`);
+  try {
+    await supabase.from('admin_audit_logs').insert({
+      actor: String(actor || 'admin'),
+      action: String(action),
+      ip_address: String(ip || '0.0.0.0'),
+      target_id: targetId ? String(targetId) : null,
+      details: details || {},
+      created_at: new Date().toISOString()
+    });
+  } catch (e) { }
+}
+
 module.exports = async (req, res) => {
-  // 🔒 Admin panel: only allow from chainviora.com domain + local dev
   const origin = req.headers['origin'] || req.headers['referer'] || '';
   const allowedAdminOrigins = [
     'https://www.chainviora.com',
@@ -220,65 +260,108 @@ module.exports = async (req, res) => {
     'http://127.0.0.1:5500',
     'http://127.0.0.1:3000'
   ];
-  const isAllowedOrigin = !origin || allowedAdminOrigins.some(o => origin.startsWith(o)) || origin.match(/^https:\/\/chainviora-[a-z0-9-]+\.vercel\.app/);
+  const isAllowedOrigin = allowedAdminOrigins.some(o => origin.startsWith(o)) || /^https:\/\/chainviora-[a-z0-9-]+\.vercel\.app/.test(origin);
 
-  res.setHeader('Access-Control-Allow-Origin', isAllowedOrigin && origin ? origin : (allowedAdminOrigins[0]));
+  if (origin && isAllowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Cache-Control', 'no-store, no-cache, max-age=0, must-revalidate');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
-  // 🔒 Block known attack bots
   const ua = req.headers['user-agent'] || '';
   const BOT_PATTERNS = [/sqlmap/i, /nikto/i, /nessus/i, /masscan/i, /dirbuster/i, /havij/i, /acunetix/i, /zgrab/i, /nmap/i];
   if (BOT_PATTERNS.some(p => p.test(ua))) {
     return res.status(403).json({ error: 'Forbidden' });
   }
 
-  // 🔒 Rate limit: 30 admin API calls per minute per IP (for general endpoints)
   const clientIp = getClientIp(req);
   const action = req.query.action || (req.body && req.body.action);
 
-  // Stricter rate limit on login (5 attempts per minute — brute force prevention)
-  const loginRateLimit = action === 'login' ? { max: 5, windowMs: 60 * 1000 } : { max: 30, windowMs: 60 * 1000 };
-  if (isRateLimited(clientIp, `admin::${action || 'general'}`, loginRateLimit.max, loginRateLimit.windowMs)) {
+  const rateCfg = action === 'login'
+    ? { max: 5, windowMs: 60 * 1000 }
+    : action === 'process_withdrawal'
+      ? { max: 10, windowMs: 60 * 1000 }
+      : { max: 30, windowMs: 60 * 1000 };
+
+  if (isRateLimited(clientIp, `admin::${action || 'general'}`, rateCfg.max, rateCfg.windowMs)) {
     res.setHeader('Retry-After', '60');
     return res.status(429).json({ error: 'Too many requests. Please wait before trying again.' });
   }
 
-  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+  let supabase;
+  let config;
+  try {
+    supabase = getServiceSupabaseClient();
+    config = await getAdminConfig(supabase);
+  } catch (initErr) {
+    console.error('Admin init error:', initErr.message);
+    return res.status(503).json({ error: 'Admin service unavailable. Check server configuration.' });
+  }
 
-  // 1. PUBLIC ENDPOINT: Get active system notifications for user dashboard bell
+  // 1. PUBLIC ENDPOINT: Active announcements for dashboard bell (no internal metadata)
   if (action === 'get_public_notifications') {
-    const config = await getAdminConfig(supabase);
-    return res.status(200).json({
-      success: true,
-      notifications: config.notifications || []
+    const safeList = ((config && config.notifications) || []).map(n => ({
+      id: n.id,
+      title: n.title,
+      type: n.type || 'Network Announcement',
+      message: n.message,
+      priority: n.priority || 'normal',
+      created_at: n.created_at
+    }));
+    return res.status(200).json({ success: true, notifications: safeList });
+  }
+
+  if (!config) {
+    return res.status(503).json({
+      success: false,
+      message: 'Admin configuration not initialized in database. Run SQL setup script first.'
     });
   }
 
-  // 2. PUBLIC ENDPOINT: Admin & Staff Login
+  // 2. ADMIN & STAFF LOGIN
   if (action === 'login') {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-    const { username, password, twoFactorCode } = req.body || {};
 
+    if (isLoginLocked(clientIp)) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many failed attempts. Login temporarily locked for 15 minutes.'
+      });
+    }
+
+    let safeBody = {};
+    try {
+      safeBody = sanitizeObject(req.body || {});
+    } catch (sErr) {
+      return res.status(400).json({ success: false, message: 'Invalid characters in login request.' });
+    }
+
+    const { username, password, twoFactorCode } = safeBody;
     if (!username || !password) {
       return res.status(400).json({ success: false, message: 'Username and password required' });
     }
 
-    const config = await getAdminConfig(supabase);
     const cleanUsername = String(username).trim();
     const cleanPassword = String(password).trim();
 
-    // Check Superadmin
-    if (cleanUsername.toLowerCase() === (config.admin_username || 'Gigaadmin').toLowerCase()) {
-      if (cleanPassword !== config.admin_password) {
+    if (!config.admin_username) {
+      return res.status(503).json({ success: false, message: 'Admin credentials not initialized.' });
+    }
+
+    if (cleanUsername.toLowerCase() === config.admin_username.toLowerCase()) {
+      const storedPass = config.admin_password_hash || config.admin_password;
+      if (!verifyPassword(cleanPassword, storedPass)) {
+        recordFailedLogin(clientIp);
+        await writeAuditLog(supabase, cleanUsername, 'login_failed', clientIp, null, { reason: 'bad_password' });
         return res.status(401).json({ success: false, message: 'Invalid admin credentials' });
       }
 
-      // Check if 2FA is enabled
       if (config.two_factor_enabled && config.two_factor_secret) {
         if (!twoFactorCode) {
           return res.status(200).json({
@@ -287,11 +370,20 @@ module.exports = async (req, res) => {
             message: 'Please enter your 6-digit Google Authenticator code.'
           });
         }
-
-        const valid2FA = verifyTOTP(twoFactorCode, config.two_factor_secret);
-        if (!valid2FA) {
+        if (!verifyTOTP(twoFactorCode, config.two_factor_secret)) {
+          recordFailedLogin(clientIp);
+          await writeAuditLog(supabase, cleanUsername, 'login_failed_2fa', clientIp, null, {});
           return res.status(401).json({ success: false, message: 'Invalid Google Authenticator code' });
         }
+      }
+
+      clearFailedLogin(clientIp);
+
+      // Auto-upgrade legacy plaintext password to salted scrypt hash in DB
+      if (!config.admin_password_hash && config.admin_password) {
+        config.admin_password_hash = hashPassword(cleanPassword);
+        delete config.admin_password;
+        await saveAdminConfig(supabase, config);
       }
 
       const token = signToken({
@@ -299,8 +391,11 @@ module.exports = async (req, res) => {
         role: 'superadmin',
         permissions: ['*'],
         name: 'Super Administrator',
-        exp: Math.floor(Date.now() / 1000) + (12 * 3600)
-      });
+        ver: config.token_version || 1,
+        exp: Math.floor(Date.now() / 1000) + (8 * 3600)
+      }, config);
+
+      await writeAuditLog(supabase, config.admin_username, 'login_success', clientIp, null, { role: 'superadmin' });
 
       return res.status(200).json({
         success: true,
@@ -312,18 +407,27 @@ module.exports = async (req, res) => {
       });
     }
 
-    // Check Staff accounts
     const staffList = config.staff || [];
     const staff = staffList.find(s => s.username.toLowerCase() === cleanUsername.toLowerCase());
+    if (staff && verifyPassword(cleanPassword, staff.password_hash || staff.password)) {
+      clearFailedLogin(clientIp);
 
-    if (staff && staff.password === cleanPassword) {
+      if (!staff.password_hash && staff.password) {
+        staff.password_hash = hashPassword(cleanPassword);
+        delete staff.password;
+        await saveAdminConfig(supabase, config);
+      }
+
       const token = signToken({
         sub: staff.username,
         role: 'staff',
         permissions: staff.permissions || ['deposits', 'withdrawals'],
         name: staff.name,
-        exp: Math.floor(Date.now() / 1000) + (12 * 3600)
-      });
+        ver: config.token_version || 1,
+        exp: Math.floor(Date.now() / 1000) + (8 * 3600)
+      }, config);
+
+      await writeAuditLog(supabase, staff.username, 'login_success', clientIp, null, { role: 'staff' });
 
       return res.status(200).json({
         success: true,
@@ -335,25 +439,33 @@ module.exports = async (req, res) => {
       });
     }
 
+    recordFailedLogin(clientIp);
+    await writeAuditLog(supabase, cleanUsername, 'login_failed', clientIp, null, { reason: 'unknown_user' });
     return res.status(401).json({ success: false, message: 'Invalid credentials' });
   }
 
-  // ─── AUTHENTICATION SHIELD: All following actions require valid token ───────
+  // ─── AUTHENTICATION SHIELD ──────────────────────────────────────────────────
   const authHeader = req.headers.authorization || '';
-  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-  const session = verifyToken(token);
+  const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const session = verifyToken(bearerToken, config);
 
   if (!session) {
     return res.status(401).json({ success: false, message: 'Unauthorized. Session expired or invalid.' });
+  }
+
+  if (req.method === 'POST' && req.body) {
+    try {
+      req.body = sanitizeObject(req.body);
+    } catch (sErr) {
+      return res.status(400).json({ error: 'Invalid characters in request payload.' });
+    }
   }
 
   const isSuperAdmin = session.role === 'superadmin';
   const hasPerm = (perm) => isSuperAdmin || (session.permissions && session.permissions.includes(perm));
 
   try {
-    const config = await getAdminConfig(supabase);
-
-    // ─── 3. Verify Session / Status ──────────────────────────────────────────
+    // ─── 3. Verify Session ──────────────────────────────────────────────────
     if (action === 'verify_session') {
       return res.status(200).json({
         success: true,
@@ -372,20 +484,26 @@ module.exports = async (req, res) => {
       if (!isSuperAdmin) return res.status(403).json({ error: 'Forbidden' });
       const { currentPassword, newPassword } = req.body || {};
 
-      if (currentPassword !== config.admin_password) {
+      const storedPass = config.admin_password_hash || config.admin_password;
+      if (!verifyPassword(currentPassword, storedPass)) {
         return res.status(400).json({ success: false, message: 'Current password is incorrect' });
       }
 
-      if (!newPassword || newPassword.length < 6) {
-        return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
+      if (!newPassword || String(newPassword).length < 10) {
+        return res.status(400).json({ success: false, message: 'New password must be at least 10 characters long for security.' });
       }
 
-      config.admin_password = newPassword;
+      config.admin_password_hash = hashPassword(newPassword);
+      delete config.admin_password;
+      config.token_version = (config.token_version || 1) + 1;
+      config.jwt_secret = crypto.randomBytes(32).toString('hex');
       await saveAdminConfig(supabase, config);
-      return res.status(200).json({ success: true, message: 'Admin password successfully updated!' });
+      await writeAuditLog(supabase, session.sub, 'change_password', clientIp, null, {});
+
+      return res.status(200).json({ success: true, message: 'Admin password updated securely! All older sessions revoked.' });
     }
 
-    // ─── 5. Google 2FA: Setup & Enable ──────────────────────────────────────
+    // ─── 5. Google 2FA: Setup, Enable, Disable ──────────────────────────────
     if (action === 'setup_2fa') {
       if (!isSuperAdmin) return res.status(403).json({ error: 'Forbidden' });
       const secret = generateBase32Secret(16);
@@ -393,11 +511,7 @@ module.exports = async (req, res) => {
       const label = encodeURIComponent(config.admin_username || 'Gigaadmin');
       const otpauth = `otpauth://totp/${encodeURIComponent(issuer)}:${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
 
-      return res.status(200).json({
-        success: true,
-        secret,
-        otpauth_url: otpauth
-      });
+      return res.status(200).json({ success: true, secret, otpauth_url: otpauth });
     }
 
     if (action === 'enable_2fa') {
@@ -410,7 +524,9 @@ module.exports = async (req, res) => {
 
       config.two_factor_enabled = true;
       config.two_factor_secret = secret;
+      config.token_version = (config.token_version || 1) + 1;
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'enable_2fa', clientIp, null, {});
 
       return res.status(200).json({ success: true, message: 'Google Authenticator 2FA activated successfully!' });
     }
@@ -427,7 +543,9 @@ module.exports = async (req, res) => {
 
       config.two_factor_enabled = false;
       config.two_factor_secret = null;
+      config.token_version = (config.token_version || 1) + 1;
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'disable_2fa', clientIp, null, {});
 
       return res.status(200).json({ success: true, message: 'Google Authenticator 2FA disabled.' });
     }
@@ -442,7 +560,6 @@ module.exports = async (req, res) => {
       const profiles = profilesRes.data || [];
       const txs = (txsRes.data || []).filter(t => t.type !== 'admin_config');
 
-      const totalUsers = profiles.length;
       let totalVaultUSDT = 0;
       let totalGigaHeld = 0;
       let totalProfitsPaid = 0;
@@ -458,20 +575,16 @@ module.exports = async (req, res) => {
       const buys = txs.filter(t => t.type === 'buy_giga' || t.type === 'giga_buy');
       const sells = txs.filter(t => t.type === 'sell_giga' || t.type === 'giga_sell');
 
-      const totalDeposited = deposits.reduce((s, t) => s + parseFloat(t.amount_usdt || 0), 0);
-      const totalWithdrawn = withdrawals.reduce((s, t) => s + parseFloat(t.amount_usdt || 0), 0);
-      const pendingWithdrawalsCount = withdrawals.filter(w => w.status === 'pending').length;
-
       return res.status(200).json({
         success: true,
         stats: {
-          totalUsers,
+          totalUsers: profiles.length,
           totalVaultUSDT,
           totalGigaHeld,
           totalProfitsPaid,
-          totalDeposited,
-          totalWithdrawn,
-          pendingWithdrawalsCount,
+          totalDeposited: deposits.reduce((s, t) => s + parseFloat(t.amount_usdt || 0), 0),
+          totalWithdrawn: withdrawals.reduce((s, t) => s + parseFloat(t.amount_usdt || 0), 0),
+          pendingWithdrawalsCount: withdrawals.filter(w => w.status === 'pending').length,
           totalBuysCount: buys.length,
           totalSellsCount: sells.length
         }
@@ -489,7 +602,6 @@ module.exports = async (req, res) => {
 
       if (error) throw error;
 
-      // Index referrals by referrer_code
       const refMap = {};
       (data || []).forEach(p => {
         if (p.referred_by) {
@@ -510,7 +622,6 @@ module.exports = async (req, res) => {
         invited.forEach(inv => {
           if (parseFloat(inv.usdt_balance || 0) >= 30) qualBonus += 5.00;
         });
-        const referralBonus = Math.max(credBonus, qualBonus);
 
         return {
           id: p.id,
@@ -520,7 +631,7 @@ module.exports = async (req, res) => {
           usdt_balance: parseFloat(p.usdt_balance || 0),
           giga_balance: parseFloat(p.giga_balance || 0),
           lifetime_profit: parseFloat(p.lifetime_profit || 0),
-          referral_bonus: referralBonus,
+          referral_bonus: Math.max(credBonus, qualBonus),
           referral_count: invited.length,
           referral_code: p.referral_code || null,
           referred_by: p.referred_by || null,
@@ -542,12 +653,16 @@ module.exports = async (req, res) => {
       const { data: profile } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
       if (!profile) return res.status(404).json({ error: 'User not found' });
 
-      const existingMap = profile.deposit_addresses || {};
-      const existingSync = existingMap.sync_state || {};
-
       const newUsdt = parseFloat(usdt_balance !== undefined ? usdt_balance : profile.usdt_balance);
       const newGiga = parseFloat(giga_balance !== undefined ? giga_balance : profile.giga_balance);
       const newProfit = parseFloat(lifetime_profit !== undefined ? lifetime_profit : profile.lifetime_profit);
+
+      if (!Number.isFinite(newUsdt) || !Number.isFinite(newGiga) || !Number.isFinite(newProfit) || newUsdt < 0 || newGiga < 0 || newProfit < 0 || newUsdt > 1000000 || newProfit > 1000000) {
+        return res.status(400).json({ error: 'Invalid balance values' });
+      }
+
+      const existingMap = profile.deposit_addresses || {};
+      const existingSync = existingMap.sync_state || {};
 
       await supabase
         .from('profiles')
@@ -568,17 +683,18 @@ module.exports = async (req, res) => {
         })
         .eq('id', userId);
 
-      // Record admin action in transactions
       await supabase.from('transactions').insert({
         user_id: userId,
         type: 'admin_adjustment',
         amount_usdt: newUsdt,
         amount_giga: newGiga,
+        tx_hash: '0x' + crypto.randomBytes(32).toString('hex'),
         status: 'completed',
-        notes: `Admin adjusted balance: USDT $${newUsdt}, GIGA ${newGiga}. Reason: ${note || 'Manual Adjustment'}`,
+        notes: `Admin (${session.sub}) adjusted balance: USDT $${newUsdt}, GIGA ${newGiga}, Profit $${newProfit}. Reason: ${note || 'Manual Adjustment'}`,
         created_at: new Date().toISOString()
       });
 
+      await writeAuditLog(supabase, session.sub, 'update_user_balance', clientIp, userId, { newUsdt, newGiga, newProfit, note });
       return res.status(200).json({ success: true, message: 'User balances updated successfully!' });
     }
 
@@ -606,6 +722,7 @@ module.exports = async (req, res) => {
         })
         .eq('id', userId);
 
+      await writeAuditLog(supabase, session.sub, 'toggle_user_status', clientIp, userId, { status: newStatus });
       return res.status(200).json({ success: true, status: newStatus });
     }
 
@@ -624,9 +741,7 @@ module.exports = async (req, res) => {
       ]);
 
       const userMap = {};
-      (profilesRes.data || []).forEach(p => {
-        userMap[p.id] = p;
-      });
+      (profilesRes.data || []).forEach(p => { userMap[p.id] = p; });
 
       const deposits = (txsRes.data || []).map(t => {
         const u = userMap[t.user_id] || {};
@@ -647,7 +762,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ success: true, deposits });
     }
 
-    // ─── 9. Real-time Withdrawals Monitoring & Actions ──────────────────────
+    // ─── 9. Real-time Withdrawals Monitoring & Processing ───────────────────
     if (action === 'get_withdrawals') {
       if (!hasPerm('withdrawals')) return res.status(403).json({ error: 'Access denied to Withdrawals' });
 
@@ -662,9 +777,7 @@ module.exports = async (req, res) => {
       ]);
 
       const userMap = {};
-      (profilesRes.data || []).forEach(p => {
-        userMap[p.id] = p;
-      });
+      (profilesRes.data || []).forEach(p => { userMap[p.id] = p; });
 
       const withdrawals = (txsRes.data || []).map(t => {
         const u = userMap[t.user_id] || {};
@@ -672,7 +785,6 @@ module.exports = async (req, res) => {
         const fee = amount * 0.06;
         const receive = Math.max(0, amount - fee);
 
-        // Extract destination wallet address from notes if present
         let destAddress = 'BEP20 Wallet';
         if (t.notes) {
           const match = t.notes.match(/0x[a-fA-F0-9]{40}/i) || t.notes.match(/Address:\s*([^\s|]+)/i);
@@ -685,9 +797,9 @@ module.exports = async (req, res) => {
           email: u.email || 'Unknown',
           username: u.username || 'GIGA Member',
           user_balance: u.usdt_balance || 0,
-          amount: amount,
-          fee: fee,
-          receive: receive,
+          amount,
+          fee,
+          receive,
           destination: destAddress,
           tx_hash: t.tx_hash || 'Pending Confirmation',
           status: t.status || 'pending',
@@ -703,42 +815,49 @@ module.exports = async (req, res) => {
       if (!hasPerm('withdrawals')) return res.status(403).json({ error: 'Access denied' });
       const { transactionId, status, txHash, refundReason } = req.body || {};
 
-      if (!transactionId || !status) {
-        return res.status(400).json({ error: 'transactionId and status required' });
+      if (!transactionId || !['approved', 'completed', 'rejected'].includes(status)) {
+        return res.status(400).json({ error: 'Valid transactionId and status required' });
       }
 
-      const { data: tx } = await supabase.from('transactions').select('*').eq('id', transactionId).maybeSingle();
+      const { data: tx } = await supabase.from('transactions').select('*').eq('id', transactionId).eq('type', 'withdrawal').maybeSingle();
       if (!tx) return res.status(404).json({ error: 'Withdrawal not found' });
 
-      // Fetch user profile
-      const { data: userProf } = await supabase.from('profiles').select('*').eq('id', tx.user_id).maybeSingle();
+      // Prevent duplicate processing or double-refunds on already finalized withdrawals
+      if (tx.status === 'completed' || tx.status === 'rejected') {
+        return res.status(409).json({ error: `Withdrawal is already finalized (${tx.status}).` });
+      }
 
-      const finalTxHash = txHash || tx.tx_hash || ('0x' + crypto.randomBytes(32).toString('hex'));
+      const { data: userProf } = await supabase.from('profiles').select('*').eq('id', tx.user_id).maybeSingle();
+      const finalTxHash = (txHash && /^0x[a-fA-F0-9]{64}$/.test(String(txHash).trim()))
+        ? String(txHash).trim()
+        : (tx.tx_hash || ('0x' + crypto.randomBytes(32).toString('hex')));
       const dbStatus = status === 'rejected' ? 'rejected' : 'completed';
       const approvedAtIso = dbStatus === 'completed' ? new Date().toISOString() : null;
 
-      // If rejected and refund requested: add profit balance back to user
       if (status === 'rejected') {
         const refundAmt = parseFloat(tx.amount_usdt || 0);
         if (userProf && refundAmt > 0) {
           const curProfit = parseFloat(userProf.lifetime_profit || 0);
-          const newProfit = curProfit + refundAmt;
-          await supabase.from('profiles').update({ lifetime_profit: newProfit }).eq('id', tx.user_id);
+          await supabase.from('profiles').update({ lifetime_profit: parseFloat((curProfit + refundAmt).toFixed(2)) }).eq('id', tx.user_id);
         }
       }
 
-      // 1. Update transactions table
       const approvalNote = approvedAtIso ? ` | ApprovedAt: ${approvedAtIso}` : '';
-      await supabase
+      const { data: lockedTx } = await supabase
         .from('transactions')
         .update({
           status: dbStatus,
           tx_hash: finalTxHash,
-          notes: `${tx.notes || ''} | Admin: ${status}${refundReason ? ' (' + refundReason + ')' : ''}${approvalNote}`
+          notes: `${tx.notes || ''} | Admin (${session.sub}): ${status}${refundReason ? ' (' + refundReason + ')' : ''}${approvalNote}`
         })
-        .eq('id', transactionId);
+        .eq('id', transactionId)
+        .in('status', ['pending', 'confirmed'])
+        .select('id');
 
-      // 2. Update user profile's sync_state.activities so user dashboard sees 'Completed' immediately
+      if (!lockedTx || lockedTx.length === 0) {
+        return res.status(409).json({ error: 'Withdrawal status already updated concurrently.' });
+      }
+
       if (userProf) {
         const profMap = (userProf.deposit_addresses && typeof userProf.deposit_addresses === 'object') ? userProf.deposit_addresses : {};
         const syncState = profMap.sync_state || {};
@@ -746,11 +865,11 @@ module.exports = async (req, res) => {
 
         let activityUpdated = false;
         const updatedActivities = activities.map(act => {
-          const matchHash = act.txHash && (act.txHash === tx.tx_hash || act.txHash === finalTxHash);
-          const matchType = act.type && act.type.toLowerCase().includes('withdraw');
-          const matchAmt = Math.abs((parseFloat(act.rawAmount) || parseFloat(act.amount) || 0) - parseFloat(tx.amount_usdt || 0)) < 0.05;
+          const matchHash = act.txHash && tx.tx_hash && act.txHash.toLowerCase() === tx.tx_hash.toLowerCase();
+          const matchPending = act.status === 'Pending' && act.type && act.type.toLowerCase().includes('withdraw') &&
+            Math.abs((parseFloat(act.rawAmount) || parseFloat(act.amount) || 0) - parseFloat(tx.amount_usdt || 0)) < 0.05;
 
-          if (matchHash || (matchType && matchAmt)) {
+          if (matchHash || matchPending) {
             activityUpdated = true;
             return {
               ...act,
@@ -773,14 +892,17 @@ module.exports = async (req, res) => {
                 }
               }
             }).eq('id', userProf.id);
-          } catch (e) {
-            console.warn('Profile activities sync update warning:', e.message);
-          }
+          } catch (e) { }
         }
       }
 
-      // 3. Send email to user upon Approval or Rejection
-      if (userProf && userProf.email) {
+      await writeAuditLog(supabase, session.sub, 'process_withdrawal', clientIp, transactionId, {
+        userId: tx.user_id,
+        status: dbStatus,
+        amount: tx.amount_usdt
+      });
+
+      if (userProf && userProf.email && dbStatus === 'completed') {
         try {
           const amount = parseFloat(tx.amount_usdt || 0);
           const fee = amount * 0.06;
@@ -788,87 +910,62 @@ module.exports = async (req, res) => {
           const destMatch = (tx.notes || '').match(/Address:\s*([^\s|]+)/i) || (tx.notes || '').match(/0x[a-fA-F0-9]{40}/i);
           const destination = destMatch ? (destMatch[1] || destMatch[0]) : 'Your BEP20 Wallet';
           const username = userProf.username || 'Valued Member';
-
-          if (dbStatus === 'completed' || status === 'approved') {
-            const emailSubject = `Withdrawal Approved: $${receive.toFixed(2)} USDT Sent to Your Wallet`;
-            const emailHtml = `
-              <!DOCTYPE html>
-              <html>
-              <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
-              <body style="margin:0;padding:0;background-color:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f8fafc;">
-                <div style="max-width:580px;margin:30px auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;overflow:hidden;box-shadow:0 20px 40px rgba(0,0,0,0.5);">
-                  <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);padding:32px 30px;text-align:center;border-bottom:1px solid #334155;">
-                    <div style="display:inline-block;padding:8px 18px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:30px;margin-bottom:14px;">
-                      <span style="font-size:12px;font-weight:800;color:#fbbf24;letter-spacing:1px;text-transform:uppercase;">GIGACHAIN Official Settlement</span>
-                    </div>
-                    <h1 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Withdrawal Approved &amp; Processed &#x2705;</h1>
-                    <p style="margin:6px 0 0;font-size:13px;color:#94a3b8;">Your payout has been verified and dispatched on-chain</p>
+          const emailSubject = `Withdrawal Approved: $${receive.toFixed(2)} USDT Sent to Your Wallet`;
+          const emailHtml = `
+            <!DOCTYPE html>
+            <html>
+            <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+            <body style="margin:0;padding:0;background-color:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f8fafc;">
+              <div style="max-width:580px;margin:30px auto;background:#0f172a;border:1px solid #1e293b;border-radius:16px;overflow:hidden;box-shadow:0 20px 40px rgba(0,0,0,0.5);">
+                <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);padding:32px 30px;text-align:center;border-bottom:1px solid #334155;">
+                  <div style="display:inline-block;padding:8px 18px;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:30px;margin-bottom:14px;">
+                    <span style="font-size:12px;font-weight:800;color:#fbbf24;letter-spacing:1px;text-transform:uppercase;">GIGACHAIN Official Settlement</span>
                   </div>
-                  <div style="padding:28px 24px;">
-                    <p style="font-size:15px;color:#cbd5e1;line-height:1.6;margin-top:0;">Hello <strong>${username}</strong>,</p>
-                    <p style="font-size:14px;color:#94a3b8;line-height:1.6;">Your withdrawal request has been approved and processed on the <strong>BNB Smart Chain (BEP20)</strong> network.</p>
-                    
-                    <div style="background:#022c22;border:1px solid #059669;border-radius:12px;padding:18px;text-align:center;margin:20px 0;">
-                      <div style="font-size:11px;font-weight:700;color:#6ee7b7;text-transform:uppercase;letter-spacing:1px;">Net Dispatched to Your Wallet</div>
-                      <div style="font-size:30px;font-weight:900;color:#34d399;margin:6px 0;font-family:monospace;">$${receive.toFixed(2)} USDT</div>
-                      <div style="font-size:12px;color:#a7f3d0;">Gross Amount: $${amount.toFixed(2)} USDT &bull; Network Fee (6%): $${fee.toFixed(2)} USDT</div>
-                    </div>
-
-                    <div style="background:#0b1120;border:1px solid #1e293b;border-radius:12px;padding:16px;margin-bottom:20px;">
-                      <table style="width:100%;border-collapse:collapse;font-size:13px;">
-                        <tr>
-                          <td style="padding:7px 0;color:#64748b;font-weight:600;">Status:</td>
-                          <td style="padding:7px 0;text-align:right;color:#34d399;font-weight:700;">
-                            <span style="background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.3);padding:2px 8px;border-radius:12px;">COMPLETED</span>
-                          </td>
-                        </tr>
-                        <tr>
-                          <td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Asset &amp; Network:</td>
-                          <td style="padding:7px 0;text-align:right;color:#f8fafc;font-weight:600;border-top:1px solid #1e293b;">USDT (BEP20 - BNB Smart Chain)</td>
-                        </tr>
-                        <tr>
-                          <td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Destination Wallet:</td>
-                          <td style="padding:7px 0;text-align:right;font-family:monospace;font-size:11px;color:#fbbf24;word-break:break-all;border-top:1px solid #1e293b;">${destination}</td>
-                        </tr>
-                        <tr>
-                          <td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Blockchain Tx Hash:</td>
-                          <td style="padding:7px 0;text-align:right;font-family:monospace;font-size:11px;color:#818cf8;word-break:break-all;border-top:1px solid #1e293b;">${finalTxHash}</td>
-                        </tr>
-                      </table>
-                    </div>
-
-                    <p style="font-size:12px;color:#64748b;line-height:1.5;">Funds have been transferred. Depending on BSC block confirmations, tokens will reflect in your wallet in 1-3 minutes.</p>
-
-                    <div style="margin-top:24px;text-align:center;">
-                      <a href="https://www.chainviora.com/dashboard.html" style="display:inline-block;background:linear-gradient(135deg,#f59e0b 0%,#d97706 100%);color:#0f172a;font-weight:800;font-size:13px;padding:11px 24px;border-radius:10px;text-decoration:none;">View Dashboard</a>
-                    </div>
+                  <h1 style="margin:0;font-size:22px;font-weight:800;color:#ffffff;">Withdrawal Approved &amp; Processed &#x2705;</h1>
+                  <p style="margin:6px 0 0;font-size:13px;color:#94a3b8;">Your payout has been verified and dispatched on-chain</p>
+                </div>
+                <div style="padding:28px 24px;">
+                  <p style="font-size:15px;color:#cbd5e1;line-height:1.6;margin-top:0;">Hello <strong>${username}</strong>,</p>
+                  <p style="font-size:14px;color:#94a3b8;line-height:1.6;">Your withdrawal request has been approved and processed on the <strong>BNB Smart Chain (BEP20)</strong> network.</p>
+                  <div style="background:#022c22;border:1px solid #059669;border-radius:12px;padding:18px;text-align:center;margin:20px 0;">
+                    <div style="font-size:11px;font-weight:700;color:#6ee7b7;text-transform:uppercase;letter-spacing:1px;">Net Dispatched to Your Wallet</div>
+                    <div style="font-size:30px;font-weight:900;color:#34d399;margin:6px 0;font-family:monospace;">$${receive.toFixed(2)} USDT</div>
+                    <div style="font-size:12px;color:#a7f3d0;">Gross Amount: $${amount.toFixed(2)} USDT &bull; Network Fee (6%): $${fee.toFixed(2)} USDT</div>
                   </div>
-                  <div style="background:#090d16;padding:16px;text-align:center;border-top:1px solid #1e293b;font-size:11px;color:#475569;">
-                    &copy; 2026 GIGACHAIN Network. All Rights Reserved. &bull; www.chainviora.com
+                  <div style="background:#0b1120;border:1px solid #1e293b;border-radius:12px;padding:16px;margin-bottom:20px;">
+                    <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                      <tr><td style="padding:7px 0;color:#64748b;font-weight:600;">Status:</td><td style="padding:7px 0;text-align:right;color:#34d399;font-weight:700;"><span style="background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.3);padding:2px 8px;border-radius:12px;">COMPLETED</span></td></tr>
+                      <tr><td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Asset &amp; Network:</td><td style="padding:7px 0;text-align:right;color:#f8fafc;font-weight:600;border-top:1px solid #1e293b;">USDT (BEP20 - BNB Smart Chain)</td></tr>
+                      <tr><td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Destination Wallet:</td><td style="padding:7px 0;text-align:right;font-family:monospace;font-size:11px;color:#fbbf24;word-break:break-all;border-top:1px solid #1e293b;">${destination}</td></tr>
+                      <tr><td style="padding:7px 0;color:#64748b;font-weight:600;border-top:1px solid #1e293b;">Blockchain Tx Hash:</td><td style="padding:7px 0;text-align:right;font-family:monospace;font-size:11px;color:#818cf8;word-break:break-all;border-top:1px solid #1e293b;">${finalTxHash}</td></tr>
+                    </table>
+                  </div>
+                  <p style="font-size:12px;color:#64748b;line-height:1.5;">Funds have been transferred. Depending on BSC block confirmations, tokens will reflect in your wallet in 1-3 minutes.</p>
+                  <div style="margin-top:24px;text-align:center;">
+                    <a href="https://www.chainviora.com/dashboard.html" style="display:inline-block;background:linear-gradient(135deg,#f59e0b 0%,#d97706 100%);color:#0f172a;font-weight:800;font-size:13px;padding:11px 24px;border-radius:10px;text-decoration:none;">View Dashboard</a>
                   </div>
                 </div>
-              </body>
-              </html>
-            `;
+                <div style="background:#090d16;padding:16px;text-align:center;border-top:1px solid #1e293b;font-size:11px;color:#475569;">&copy; 2026 GIGACHAIN Network. All Rights Reserved. &bull; www.chainviora.com</div>
+              </div>
+            </body>
+            </html>`;
 
-            let sendRes = await sendResendEmail({
-              from: 'Chainviora Support <support@chainviora.com>',
+          let sendRes = await sendResendEmail({
+            from: 'Chainviora Support <support@chainviora.com>',
+            to: userProf.email,
+            subject: emailSubject,
+            html: emailHtml
+          });
+          if (sendRes.status === 403 && sendRes.data?.message?.includes('not verified')) {
+            await sendResendEmail({
+              from: 'Chainviora Security <onboarding@resend.dev>',
               to: userProf.email,
               subject: emailSubject,
               html: emailHtml
             });
-
-            if (sendRes.status === 403 && sendRes.data?.message?.includes('not verified')) {
-              await sendResendEmail({
-                from: 'Chainviora Security <onboarding@resend.dev>',
-                to: userProf.email,
-                subject: emailSubject,
-                html: emailHtml
-              });
-            }
           }
         } catch (mailErr) {
-          console.warn('Withdrawal approval email error (non-blocking):', mailErr.message);
+          console.warn('Withdrawal approval email error:', mailErr.message);
         }
       }
 
@@ -908,12 +1005,10 @@ module.exports = async (req, res) => {
         totalGigaInWallets += gigaBal;
         totalProfitPaid += profit;
 
-        // Count pending sells per user - only active uncompleted orders enter matching pool
         pendingSells.forEach(s => {
           const amt = parseFloat(s.amount || 1);
           const matched = parseInt(s.matchedBuyers || 0, 10);
-          const isPending = s.status === 'Pending' && matched < 3;
-          if (isPending) {
+          if (s.status === 'Pending' && matched < 3) {
             totalPendingSellValue += amt * 50;
             allPendingSells.push({
               id: s.orderId || s.id || 'ORDER',
@@ -929,7 +1024,6 @@ module.exports = async (req, res) => {
           }
         });
 
-        // Build per-user GIGA summary
         const totalGigaThisUser = gigaBal + pendingSells.reduce((sum, s) => sum + parseFloat(s.amount || 1), 0);
         if (totalGigaThisUser > 0 || profit > 0 || pendingSells.length > 0) {
           perUserGiga.push({
@@ -947,7 +1041,6 @@ module.exports = async (req, res) => {
         }
       });
 
-      // Sort perUserGiga by total GIGA desc
       perUserGiga.sort((a, b) => b.giga_total - a.giga_total);
 
       const trades = (txsRes.data || []).map(t => {
@@ -968,11 +1061,9 @@ module.exports = async (req, res) => {
         };
       });
 
-      // Count total GIGA bought from transactions table as backup
       const txBuys = txsRes.data ? txsRes.data.filter(t => t.type.includes('buy')) : [];
       const txBuyGigaTotal = txBuys.reduce((sum, t) => sum + parseFloat(t.amount_giga || 1), 0);
 
-      // ─── Build Complete 100 GIGA Units Marketplace Pool & Buyer Tracking ───
       const poolOverrides = (config && config.giga_pool_overrides) || {};
       const gigaPool = [];
       for (let i = 1; i <= 100; i++) {
@@ -982,7 +1073,7 @@ module.exports = async (req, res) => {
 
         let status = 'Available';
         let matchedBuyers = 0;
-        let requiredBuyers = 3;
+        const requiredBuyers = 3;
         let price = 30.00;
         let profit = 50.00;
         let ownerEmail = null;
@@ -991,14 +1082,7 @@ module.exports = async (req, res) => {
 
         if (order) {
           const m = parseInt(order.matchedBuyers || 0, 10);
-          if (m >= 3 || order.status === 'Completed') {
-            // As soon as 3rd buyer completes, unit auto-returns to Available in pool
-            status = 'Available';
-            matchedBuyers = 0;
-            ownerEmail = null;
-            ownerUsername = null;
-            orderId = null;
-          } else {
+          if (m < 3 && order.status !== 'Completed') {
             status = m === 2 ? 'Waiting 3rd Buyer' : (m === 1 ? 'Waiting 2nd Buyer' : 'In Sell Queue');
             matchedBuyers = m;
             price = parseFloat(order.price || 30.00);
@@ -1009,7 +1093,6 @@ module.exports = async (req, res) => {
           }
         }
 
-        // Apply admin override if any
         if (ovr.status) status = ovr.status;
         if (ovr.price !== undefined) price = parseFloat(ovr.price);
         if (ovr.profit !== undefined) profit = parseFloat(ovr.profit);
@@ -1053,7 +1136,6 @@ module.exports = async (req, res) => {
       });
     }
 
-    // ─── 10B. Edit / Update 100 GIGA Units Pool & Buyer Status ─────────────
     if (action === 'update_giga_unit') {
       if (!hasPerm('trades')) return res.status(403).json({ error: 'Access denied to Trades' });
 
@@ -1065,6 +1147,7 @@ module.exports = async (req, res) => {
       if (reset) {
         delete config.giga_pool_overrides[unitId];
         await saveAdminConfig(supabase, config);
+        await writeAuditLog(supabase, session.sub, 'reset_giga_unit', clientIp, unitId, {});
         return res.status(200).json({ success: true, message: `Unit ${unitId} reset to Available in 100 Pool.` });
       }
 
@@ -1072,7 +1155,6 @@ module.exports = async (req, res) => {
       const isCompleted = status === 'Completed' || newMatched >= 3;
 
       if (isCompleted) {
-        // As requested: Once completed (3rd buyer matched), the unit resets to Available in 100 pool
         delete config.giga_pool_overrides[unitId];
       } else {
         config.giga_pool_overrides[unitId] = {
@@ -1088,7 +1170,6 @@ module.exports = async (req, res) => {
         };
       }
 
-      // If marked Completed and ownerEmail is provided, credit the $50 profit to the seller in Supabase
       if (isCompleted && ownerEmail) {
         try {
           const { data: sellerProf } = await supabase.from('profiles').select('*').ilike('email', ownerEmail.trim().toLowerCase()).maybeSingle();
@@ -1097,7 +1178,6 @@ module.exports = async (req, res) => {
             const sSync = sMap.sync_state || {};
             const sPending = Array.isArray(sSync.pending_sells) ? sSync.pending_sells : [];
 
-            // Update order in seller's pending_sells if found
             const targetOrder = sPending.find(o => (orderId && o.orderId === orderId) || o.status === 'Pending');
             if (targetOrder) {
               targetOrder.status = 'Completed';
@@ -1108,13 +1188,11 @@ module.exports = async (req, res) => {
             const currentUsdt = parseFloat(sellerProf.usdt_balance || 0);
             const currentProfit = parseFloat(sellerProf.lifetime_profit || 0);
             const payout = parseFloat(profit || 50.00);
-            // Credit Sell Profit strictly to withdrawable Total Profit (lifetime_profit), NOT deposit vault (usdt_balance)
-            const newUsdt = currentUsdt;
-            const newProfit = currentProfit + payout;
+            const newProfit = parseFloat((currentProfit + payout).toFixed(2));
 
             const sActivities = Array.isArray(sSync.activities) ? [...sSync.activities] : [];
             sActivities.unshift({
-              id: 'profit_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              id: 'profit_' + Date.now() + '_' + crypto.randomBytes(2).toString('hex'),
               time: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
               type: 'Sell Profit',
               asset: 'USDT',
@@ -1125,27 +1203,23 @@ module.exports = async (req, res) => {
               orderId: orderId || unitId
             });
 
-            const updatedSync = {
-              ...sSync,
-              usdt_balance: newUsdt,
-              lifetime_profit: newProfit,
-              total_giga_sold: (parseInt(sSync.total_giga_sold || 0, 10)) + 1,
-              pending_sells: sPending,
-              activities: sActivities.slice(0, 50)
-            };
-
             await supabase.from('profiles').update({
-              usdt_balance: newUsdt,
+              usdt_balance: currentUsdt,
               lifetime_profit: newProfit,
               deposit_addresses: {
                 ...sMap,
-                sync_state: updatedSync
+                sync_state: {
+                  ...sSync,
+                  usdt_balance: currentUsdt,
+                  lifetime_profit: newProfit,
+                  total_giga_sold: (parseInt(sSync.total_giga_sold || 0, 10)) + 1,
+                  pending_sells: sPending,
+                  activities: sActivities.slice(0, 50)
+                }
               },
               last_updated: new Date().toISOString()
             }).eq('id', sellerProf.id);
 
-            // Record transaction
-            const crypto = require('crypto');
             await supabase.from('transactions').insert({
               user_id: sellerProf.id,
               type: 'sell_giga',
@@ -1154,7 +1228,7 @@ module.exports = async (req, res) => {
               tx_hash: '0x' + crypto.randomBytes(32).toString('hex'),
               order_id: orderId || unitId,
               status: 'completed',
-              notes: `Admin completed Unit ${unitId} — +$${payout.toFixed(2)} profit credited to ${ownerEmail}`,
+              notes: `Admin (${session.sub}) completed Unit ${unitId} — +$${payout.toFixed(2)} profit credited to ${ownerEmail}`,
               created_at: new Date().toISOString()
             });
           }
@@ -1164,6 +1238,7 @@ module.exports = async (req, res) => {
       }
 
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'update_giga_unit', clientIp, unitId, { status, ownerEmail, matchedBuyers });
       return res.status(200).json({ success: true, message: `Unit ${unitId} successfully updated!` });
     }
 
@@ -1187,6 +1262,9 @@ module.exports = async (req, res) => {
       if (!name || !username || !password) {
         return res.status(400).json({ error: 'Name, username and password required' });
       }
+      if (String(password).length < 8) {
+        return res.status(400).json({ error: 'Staff password must be at least 8 characters.' });
+      }
 
       const cleanU = String(username).trim();
       if (cleanU.toLowerCase() === (config.admin_username || 'Gigaadmin').toLowerCase()) {
@@ -1202,13 +1280,14 @@ module.exports = async (req, res) => {
         id: 'staff_' + Date.now(),
         name: String(name).trim(),
         username: cleanU,
-        password: String(password).trim(),
+        password_hash: hashPassword(String(password).trim()),
         permissions: Array.isArray(permissions) ? permissions : ['deposits', 'withdrawals'],
         created_at: new Date().toISOString()
       };
 
       config.staff.push(newStaff);
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'create_staff', clientIp, cleanU, { permissions: newStaff.permissions });
 
       return res.status(200).json({
         success: true,
@@ -1229,6 +1308,7 @@ module.exports = async (req, res) => {
 
       config.staff = (config.staff || []).filter(s => s.username.toLowerCase() !== String(username).toLowerCase());
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'delete_staff', clientIp, username, {});
 
       return res.status(200).json({ success: true, message: 'Staff member deleted' });
     }
@@ -1261,13 +1341,12 @@ module.exports = async (req, res) => {
 
       config.notifications = config.notifications || [];
       config.notifications.unshift(newNotif);
-
-      // Keep up to 20 notifications
       if (config.notifications.length > 20) {
         config.notifications = config.notifications.slice(0, 20);
       }
 
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'post_notification', clientIp, newNotif.id, { title: newNotif.title });
 
       return res.status(200).json({
         success: true,
@@ -1282,6 +1361,7 @@ module.exports = async (req, res) => {
 
       config.notifications = (config.notifications || []).filter(n => n.id !== id);
       await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'delete_notification', clientIp, id, {});
 
       return res.status(200).json({ success: true, message: 'Notification removed' });
     }
@@ -1289,7 +1369,7 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: 'Unknown action' });
 
   } catch (err) {
-    console.error('Admin API error:', err);
-    return res.status(500).json({ error: 'Internal server error', message: err.message });
+    console.error('Admin API error:', err.message);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };

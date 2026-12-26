@@ -1687,13 +1687,13 @@
               <span class="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30 font-bold">BEP20</span>
             </td>
             <td class="py-3 px-4">
-              <span class="text-[11px] text-slate-400 truncate max-w-xs block cursor-pointer hover:text-amber-400" onclick="navigator.clipboard.writeText('${d.tx_hash}'); showToast('Hash copied! 📋', 'info');" title="Click to copy">
-                ${d.tx_hash.slice(0, 14)}...${d.tx_hash.slice(-8)}
+              <span class="text-[11px] text-slate-400 truncate max-w-xs block cursor-pointer hover:text-amber-400" data-copy="${escapeHtml(d.tx_hash)}" onclick="navigator.clipboard.writeText(this.dataset.copy); showToast('Hash copied! 📋', 'info');" title="Click to copy">
+                ${escapeHtml(String(d.tx_hash || '').slice(0, 14))}...${escapeHtml(String(d.tx_hash || '').slice(-8))}
               </span>
             </td>
             <td class="py-3 px-4">
               <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                ${d.status}
+                ${escapeHtml(d.status)}
               </span>
             </td>
           </tr>
@@ -1735,8 +1735,8 @@
             <td class="py-3 px-4 text-amber-500">-$${w.fee.toFixed(2)}</td>
             <td class="py-3 px-4 text-emerald-400 font-bold">$${w.receive.toFixed(2)}</td>
             <td class="py-3 px-4">
-              <span class="text-[11px] text-amber-300 font-mono truncate max-w-[140px] block cursor-pointer hover:underline" onclick="navigator.clipboard.writeText('${w.destination}'); showToast('Wallet address copied! 📋', 'info');" title="Click to copy wallet address">
-                ${w.destination}
+              <span class="text-[11px] text-amber-300 font-mono truncate max-w-[140px] block cursor-pointer hover:underline" data-copy="${escapeHtml(w.destination)}" onclick="navigator.clipboard.writeText(this.dataset.copy); showToast('Wallet address copied! 📋', 'info');" title="Click to copy wallet address">
+                ${escapeHtml(w.destination)}
               </span>
             </td>
             <td class="py-3 px-4">
@@ -1745,7 +1745,7 @@
                 w.status === 'rejected' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
                 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
               }">
-                ${w.status}
+                ${escapeHtml(w.status)}
               </span>
             </td>
             <td class="py-3 px-4 text-right">
@@ -1918,7 +1918,7 @@
             </td>
             <td class="py-3 px-4 text-slate-400 text-[11px]">${formatDate(s.created_at)}</td>
             <td class="py-3 px-4 text-right">
-              <button onclick="deleteStaff('${s.username}')" class="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer transition-colors">
+              <button data-username="${escapeHtml(s.username)}" onclick="deleteStaff(this.dataset.username)" class="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] font-bold cursor-pointer transition-colors">
                 Delete
               </button>
             </td>

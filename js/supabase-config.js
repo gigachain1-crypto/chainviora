@@ -1,12 +1,11 @@
 /* ==============================================================================
    GIGACHAIN - Supabase Client Configuration & Web3 Auth Services
-   (With 100% Reliable Direct REST API Fallbacks for Jio / CDN Blocks)
+   (With 100% Reliable Server Proxy Fallbacks for Jio / CDN Blocks)
    ============================================================================== */
 
 const SUPABASE_URL = 'https://bhcddgzlzyzovecccmrj.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_HwMEDaihTWj54hP1s90VDA_ndMsJnJY';
 
-// Initialize Supabase Client if library is loaded
 let supabaseClient = null;
 
 function getSupabaseClient() {
@@ -21,13 +20,53 @@ function getSupabaseClient() {
 
 getSupabaseClient();
 
+function saveAuthSession(session, user) {
+  try {
+    if (session && session.access_token) {
+      localStorage.setItem('giga_access_token', session.access_token);
+      if (session.refresh_token) {
+        localStorage.setItem('giga_refresh_token', session.refresh_token);
+      }
+      if (session.expires_at) {
+        localStorage.setItem('giga_token_expires_at', String(session.expires_at));
+      } else if (session.expires_in) {
+        localStorage.setItem('giga_token_expires_at', String(Math.floor(Date.now() / 1000) + Number(session.expires_in)));
+      }
+    }
+    if (user && user.id) {
+      localStorage.setItem('supabase_user_id', user.id);
+    }
+  } catch (e) { }
+}
+
+function getStoredAccessToken() {
+  try {
+    const direct = localStorage.getItem('giga_access_token');
+    if (direct) return direct;
+    const sbRaw = localStorage.getItem('sb-bhcddgzlzyzovecccmrj-auth-token');
+    if (sbRaw) {
+      const parsed = JSON.parse(sbRaw);
+      if (parsed && parsed.access_token) return parsed.access_token;
+    }
+  } catch (e) { }
+  return null;
+}
+
+function clearAuthSession() {
+  try {
+    localStorage.removeItem('giga_access_token');
+    localStorage.removeItem('giga_refresh_token');
+    localStorage.removeItem('giga_token_expires_at');
+    localStorage.removeItem('supabase_user_id');
+    localStorage.removeItem('gigachain_current_user');
+    localStorage.removeItem('gigachain_username');
+  } catch (e) { }
+}
+
 // ------------------------------------------------------------------------------
-// Auth Helper Functions (With Direct REST Fallback)
+// Auth Helper Functions
 // ------------------------------------------------------------------------------
 
-/**
- * Register a new user in Supabase with permanent username & referral code
- */
 async function signUpUser(email, password, fullName, username, referralCode) {
   const cleanEmail = (email || '').trim().toLowerCase();
   const client = getSupabaseClient();
@@ -51,6 +90,7 @@ async function signUpUser(email, password, fullName, username, referralCode) {
       if (!data?.session && data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
         throw new Error('User already registered');
       }
+      saveAuthSession(data.session, data.user);
       return data;
     } catch (e) {
       const msg = (e.message || '').toLowerCase();
@@ -61,7 +101,6 @@ async function signUpUser(email, password, fullName, username, referralCode) {
     }
   }
 
-  // Direct REST Fallback (Works on any network / when CDN blocked)
   const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
     method: 'POST',
     headers: {
@@ -86,12 +125,11 @@ async function signUpUser(email, password, fullName, username, referralCode) {
   if (!data.access_token && signedUser && Array.isArray(signedUser.identities) && signedUser.identities.length === 0) {
     throw new Error('User already registered');
   }
-  return { user: signedUser, session: data };
+  const sess = data.access_token ? data : null;
+  saveAuthSession(sess, signedUser);
+  return { user: signedUser, session: sess };
 }
 
-/**
- * Sign in existing user with Email & Password
- */
 async function signInUser(email, password) {
   const cleanEmail = (email || '').trim().toLowerCase();
   const client = getSupabaseClient();
@@ -106,10 +144,12 @@ async function signInUser(email, password) {
         setTimeout(() => reject(new Error('Direct Supabase signIn timed out')), 6000)
       );
       const { data, error } = await Promise.race([signInPromise, timeoutPromise]);
-      if (!error && data && data.user) return data;
+      if (!error && data && data.user) {
+        saveAuthSession(data.session, data.user);
+        return data;
+      }
       if (error) {
         const errMsg = (error.message || '').toLowerCase();
-        // If error is actual invalid credentials, throw it directly
         if (errMsg.includes('invalid login') || errMsg.includes('invalid_credentials')) {
           throw error;
         }
@@ -123,7 +163,6 @@ async function signInUser(email, password) {
     }
   }
 
-  // Server-side login proxy fallback (resilient on Indian ISPs / auto-confirms unconfirmed emails)
   const proxyRes = await fetch('/api/confirm-email', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -138,6 +177,8 @@ async function signInUser(email, password) {
     throw new Error(proxyData.error || proxyData.message || 'Invalid login credentials');
   }
 
+  saveAuthSession(proxyData.session, proxyData.user);
+
   if (client && proxyData.session?.access_token && proxyData.session?.refresh_token) {
     Promise.race([
       client.auth.setSession({
@@ -145,7 +186,7 @@ async function signInUser(email, password) {
         refresh_token: proxyData.session.refresh_token
       }),
       new Promise((resolve) => setTimeout(resolve, 2500))
-    ]).catch(() => {});
+    ]).catch(() => { });
   }
 
   return {
@@ -155,9 +196,6 @@ async function signInUser(email, password) {
   };
 }
 
-/**
- * Sign out current user
- */
 async function signOutUser() {
   const client = getSupabaseClient();
   if (client) {
@@ -165,27 +203,24 @@ async function signOutUser() {
       await client.auth.signOut();
     } catch (e) { }
   }
-  localStorage.removeItem('gigachain_current_user');
+  clearAuthSession();
 }
 
-/**
- * Get current session user
- */
 async function getCurrentUser() {
   const client = getSupabaseClient();
   if (client) {
     try {
       const { data: { session } } = await client.auth.getSession();
-      return session ? session.user : null;
+      if (session) {
+        saveAuthSession(session, session.user);
+        return session.user;
+      }
     } catch (e) { }
   }
   const saved = localStorage.getItem('gigachain_current_user');
   return saved ? JSON.parse(saved) : null;
 }
 
-/**
- * Fetch profile data from public.profiles
- */
 async function fetchUserProfile(userId) {
   const client = getSupabaseClient();
   if (client) {
@@ -198,79 +233,14 @@ async function fetchUserProfile(userId) {
       if (!error && data) return data;
     } catch (e) { }
   }
-
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, {
-      headers: {
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-      }
-    });
-    const rows = await res.json();
-    return (Array.isArray(rows) && rows.length > 0) ? rows[0] : null;
-  } catch (err) {
-    return null;
-  }
-}
-
-/**
- * Fetch profile data by user email (cross-device lookup)
- */
-async function fetchProfileByEmail(email) {
-  if (!email) return null;
-  const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data, error } = await client
-        .from('profiles')
-        .select('*')
-        .ilike('email', email.trim().toLowerCase())
-        .maybeSingle();
-      if (!error && data) return data;
-    } catch (e) { }
-  }
-
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?email=ilike.${encodeURIComponent(email.trim().toLowerCase())}&select=*`, {
-      headers: {
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
-      }
-    });
-    const rows = await res.json();
-    return (Array.isArray(rows) && rows.length > 0) ? rows[0] : null;
-  } catch (err) {
-    return null;
-  }
-}
-
-/**
- * Record a Swap transaction to Supabase
- */
-async function recordTransactionToSupabase(userId, fromAsset, toAsset, amountIn, amountOut, txHash) {
-  const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data } = await client
-        .from('transactions')
-        .insert([{
-          user_id: userId,
-          tx_hash: txHash,
-          type: 'swap',
-          from_token: fromAsset,
-          to_token: toAsset,
-          amount_in: amountIn,
-          amount_out: amountOut,
-          status: 'confirmed'
-        }])
-        .select();
-      return data;
-    } catch (e) { }
-  }
   return null;
 }
 
-// Expose globally IMMEDIATELY
+async function fetchProfileByEmail() {
+  // Profile lookups are served securely via authenticated backend APIs (/api/update-balance)
+  return null;
+}
+
 window.gigachainAuth = {
   client: supabaseClient,
   signUp: signUpUser,
@@ -279,6 +249,7 @@ window.gigachainAuth = {
   getUser: getCurrentUser,
   getProfile: fetchUserProfile,
   getProfileByEmail: fetchProfileByEmail,
-  recordStake: recordTransactionToSupabase,
-  recordTx: recordTransactionToSupabase
+  saveSession: saveAuthSession,
+  getAccessToken: getStoredAccessToken,
+  clearSession: clearAuthSession
 };
