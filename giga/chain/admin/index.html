@@ -132,7 +132,7 @@
         </div>
 
         <div>
-          <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Password</label>
+          <div class="flex items-center justify-between mb-1.5"><label for="loginPassword" class="block text-xs font-bold uppercase tracking-wider text-slate-400">Password</label><button type="button" id="openAdminForgotBtn" class="text-[11px] font-bold text-amber-300 hover:text-amber-200 px-2 py-0.5 rounded-md bg-slate-950/60 hover:bg-slate-950/85 border border-amber-400/40 transition-colors cursor-pointer">Forgot Password?</button></div>
           <div class="relative">
             <input type="password" id="loginPassword" required autocomplete="current-password"
               placeholder="••••••••••••"
@@ -164,6 +164,72 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
           </svg>
         </button>
+      </form>
+
+      <!-- Admin Forgot Password Flow (OTP + Optional 2FA) -->
+      <form id="adminForgotForm" class="hidden space-y-4" autocomplete="off">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-black uppercase tracking-wider text-white bg-slate-950/60 px-2.5 py-1 rounded-lg border border-slate-700/80">Reset Admin Password</span>
+          <button type="button" id="backToAdminLoginBtn" class="text-[11px] font-bold text-white hover:text-amber-300 bg-slate-950/60 hover:bg-slate-950/85 px-2 py-1 rounded-lg border border-slate-700/80 cursor-pointer">&larr; Back to Login</button>
+        </div>
+
+        <div>
+          <label for="forgotUsername" class="block text-xs font-bold uppercase tracking-wider text-slate-200 mb-1.5">Admin Username</label>
+          <input type="text" id="forgotUsername" required autocomplete="username" placeholder="Enter Superadmin username"
+            class="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm font-mono text-white placeholder-slate-500 transition-colors">
+          <p class="text-[10px] text-slate-200/90 mt-1 bg-slate-950/45 px-2 py-1 rounded-md">OTP is sent strictly to the server-authorized recovery email.</p>
+        </div>
+
+        <button type="button" id="sendAdminResetOtpBtn"
+          class="w-full py-2.5 px-4 rounded-xl font-black text-xs tracking-wide uppercase bg-slate-950 hover:bg-slate-900 text-amber-300 border border-amber-400/60 transition-all cursor-pointer">
+          Send 6-Digit Reset OTP
+        </button>
+
+        <div id="adminForgotStep2" class="hidden space-y-3 pt-2 border-t border-slate-800/70">
+          <div id="forgotOtpHint" class="text-[11px] font-semibold text-emerald-300 bg-emerald-950/80 border border-emerald-500/40 px-3 py-2 rounded-xl"></div>
+
+          <div>
+            <label for="forgotOtpInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-200 mb-1">6-Digit Email OTP</label>
+            <input type="text" id="forgotOtpInput" maxlength="6" inputmode="numeric" pattern="[0-9]*" placeholder="000000"
+              class="w-full px-4 py-2 rounded-xl bg-slate-900/90 border border-amber-500/60 focus:border-amber-400 text-center text-lg font-mono tracking-widest text-amber-400 placeholder-slate-600">
+          </div>
+
+          <div id="forgot2FAContainer" class="hidden">
+            <label for="forgot2FACode" class="block text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1">Google Authenticator 2FA (6 digits)</label>
+            <input type="text" id="forgot2FACode" maxlength="6" inputmode="numeric" pattern="[0-9]*" placeholder="000000"
+              class="w-full px-4 py-2 rounded-xl bg-slate-900/90 border border-amber-500/60 focus:border-amber-400 text-center text-lg font-mono tracking-widest text-amber-400 placeholder-slate-600">
+          </div>
+
+          <div>
+            <label for="forgotNewPassword" class="block text-[11px] font-bold uppercase tracking-wider text-slate-200 mb-1">New Password (min 10 characters)</label>
+            <div class="relative">
+              <input type="password" id="forgotNewPassword" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Enter strong new password"
+                class="w-full px-3.5 py-2 pr-12 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-amber-500 text-xs font-mono text-white placeholder-slate-500">
+              <button type="button" data-toggle-pass="forgotNewPassword"
+                class="admin-pass-toggle absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-400 cursor-pointer text-[11px] font-bold">Show</button>
+            </div>
+          </div>
+
+          <div>
+            <label for="forgotConfirmPassword" class="block text-[11px] font-bold uppercase tracking-wider text-slate-200 mb-1">Confirm New Password</label>
+            <div class="relative">
+              <input type="password" id="forgotConfirmPassword" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Re-enter new password"
+                class="w-full px-3.5 py-2 pr-12 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-amber-500 text-xs font-mono text-white placeholder-slate-500">
+              <button type="button" data-toggle-pass="forgotConfirmPassword"
+                class="admin-pass-toggle absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-amber-400 cursor-pointer text-[11px] font-bold">Show</button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+            <span id="forgotRuleLen" class="px-2 py-0.5 rounded-full bg-slate-950/75 text-slate-300 border border-slate-700">10+ characters</span>
+            <span id="forgotRuleMatch" class="px-2 py-0.5 rounded-full bg-slate-950/75 text-slate-300 border border-slate-700">Passwords match</span>
+          </div>
+
+          <button type="submit" id="confirmAdminResetBtn"
+            class="w-full py-2.5 px-4 rounded-xl font-black text-xs tracking-wide uppercase bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 shadow-lg transition-all cursor-pointer">
+            Verify OTP &amp; Reset Password
+          </button>
+        </div>
       </form>
 
       <div class="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500 font-mono">
@@ -924,6 +990,41 @@
 
           </div>
 
+          <!-- Admin Recovery Email Card (for Forgot Password OTP) -->
+          <div id="recoveryEmailCard" data-superadmin="true" class="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4 shadow-sm">
+            <div class="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-slate-800">
+              <div>
+                <h3 class="text-sm font-bold text-white">Forgot Password Recovery Email</h3>
+                <p class="text-[11px] text-slate-400">6-digit admin password reset OTPs are delivered strictly to this authorized address.</p>
+              </div>
+              <span id="recoveryEmailStatusBadge" class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-400">Not Configured</span>
+            </div>
+            <div id="recoveryEmailAlert" class="hidden p-3 rounded-xl text-xs font-semibold border"></div>
+            <form id="recoveryEmailForm" class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end" autocomplete="off">
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Authorized Recovery Email</label>
+                <input type="email" id="recoveryEmailInput" required placeholder="owner@domain.com"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Current Password</label>
+                <input type="password" id="recoveryCurrentPasswordInput" required autocomplete="current-password" placeholder="Verify current password"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono focus:border-amber-500 focus:outline-none">
+              </div>
+              <div>
+                <button type="submit" id="saveRecoveryEmailBtn"
+                  class="w-full py-2.5 px-4 rounded-xl text-xs font-black text-slate-950 bg-amber-500 hover:bg-amber-400 transition-colors cursor-pointer shadow-sm">
+                  Save Recovery Email
+                </button>
+              </div>
+              <div id="recovery2FAField" class="hidden md:col-span-3 max-w-xs">
+                <label class="block text-[11px] font-bold uppercase tracking-wider text-amber-400 mb-1">Google Authenticator 2FA Code</label>
+                <input type="text" id="recovery2FACode" maxlength="6" inputmode="numeric" pattern="[0-9]*" placeholder="000000"
+                  class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-amber-500/60 text-xs text-amber-400 font-mono tracking-widest focus:outline-none">
+              </div>
+            </form>
+          </div>
+
           <!-- ====================================================================
                100 GIGA Units Marketplace Pool & Live Buyer Tracking
                ==================================================================== -->
@@ -1496,6 +1597,222 @@
 
     document.getElementById('adminLogoutBtn').addEventListener('click', logout);
 
+    // ─── ADMIN FORGOT PASSWORD FLOW ───────────────────────────────────────────
+    const adminForgotForm = document.getElementById('adminForgotForm');
+    const openAdminForgotBtn = document.getElementById('openAdminForgotBtn');
+    const backToAdminLoginBtn = document.getElementById('backToAdminLoginBtn');
+    const sendAdminResetOtpBtn = document.getElementById('sendAdminResetOtpBtn');
+    const adminForgotStep2 = document.getElementById('adminForgotStep2');
+    const forgotOtpHint = document.getElementById('forgotOtpHint');
+    const forgot2FAContainer = document.getElementById('forgot2FAContainer');
+    let pendingAdminResetToken = '';
+    let adminResetCooldownTimer = null;
+
+    function setLoginBanner(msg, type) {
+      if (!loginAlert) return;
+      if (!msg) {
+        loginAlert.classList.add('hidden');
+        return;
+      }
+      if (type === 'success') {
+        loginAlert.className = 'mb-4 p-3 rounded-xl text-xs font-semibold border flex items-center gap-2 bg-emerald-950/85 text-emerald-300 border-emerald-500/40';
+      } else if (type === 'info') {
+        loginAlert.className = 'mb-4 p-3 rounded-xl text-xs font-semibold border flex items-center gap-2 bg-amber-950/85 text-amber-300 border-amber-500/40';
+      } else {
+        loginAlert.className = 'mb-4 p-3 rounded-xl text-xs font-semibold border flex items-center gap-2 bg-rose-950/85 text-rose-300 border-rose-500/40';
+      }
+      loginAlert.textContent = msg;
+      loginAlert.classList.remove('hidden');
+    }
+
+    function showAdminForgotView() {
+      loginForm.classList.add('hidden');
+      adminForgotForm.classList.remove('hidden');
+      setLoginBanner('', '');
+      const typedUser = (document.getElementById('loginUsername')?.value || '').trim();
+      if (typedUser && !typedUser.includes('@')) {
+        document.getElementById('forgotUsername').value = typedUser;
+      }
+      document.getElementById('forgotUsername')?.focus();
+    }
+
+    function showAdminLoginView() {
+      adminForgotForm.classList.add('hidden');
+      loginForm.classList.remove('hidden');
+      pendingAdminResetToken = '';
+      adminForgotStep2.classList.add('hidden');
+      forgot2FAContainer.classList.add('hidden');
+      document.getElementById('forgotOtpInput').value = '';
+      document.getElementById('forgot2FACode').value = '';
+      document.getElementById('forgotNewPassword').value = '';
+      document.getElementById('forgotConfirmPassword').value = '';
+      updateForgotValidationPills();
+    }
+
+    if (openAdminForgotBtn) openAdminForgotBtn.addEventListener('click', showAdminForgotView);
+    if (backToAdminLoginBtn) backToAdminLoginBtn.addEventListener('click', () => {
+      setLoginBanner('', '');
+      showAdminLoginView();
+    });
+
+    function startResetCooldown(seconds) {
+      if (adminResetCooldownTimer) clearInterval(adminResetCooldownTimer);
+      let left = seconds;
+      if (!sendAdminResetOtpBtn) return;
+      sendAdminResetOtpBtn.disabled = true;
+      sendAdminResetOtpBtn.textContent = `Resend OTP in ${left}s`;
+      adminResetCooldownTimer = setInterval(() => {
+        left--;
+        if (left <= 0) {
+          clearInterval(adminResetCooldownTimer);
+          adminResetCooldownTimer = null;
+          sendAdminResetOtpBtn.disabled = false;
+          sendAdminResetOtpBtn.textContent = 'Resend 6-Digit Reset OTP';
+        } else {
+          sendAdminResetOtpBtn.textContent = `Resend OTP in ${left}s`;
+        }
+      }, 1000);
+    }
+
+    function updateForgotValidationPills() {
+      const nw = (document.getElementById('forgotNewPassword')?.value || '').trim();
+      const cf = (document.getElementById('forgotConfirmPassword')?.value || '').trim();
+      const setPill = (id, ok, text) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.className = ok
+          ? 'px-2 py-0.5 rounded-full bg-emerald-500/25 text-emerald-300 border border-emerald-500/50'
+          : 'px-2 py-0.5 rounded-full bg-slate-950/75 text-slate-300 border border-slate-700';
+        el.textContent = (ok ? '✓ ' : '') + text;
+      };
+      setPill('forgotRuleLen', nw.length >= 10, '10+ characters');
+      setPill('forgotRuleMatch', nw.length > 0 && cf.length > 0 && nw === cf, 'Passwords match');
+    }
+
+    ['forgotNewPassword', 'forgotConfirmPassword'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', updateForgotValidationPills);
+    });
+
+    if (sendAdminResetOtpBtn) {
+      sendAdminResetOtpBtn.addEventListener('click', async () => {
+        const username = (document.getElementById('forgotUsername')?.value || '').trim();
+        if (!username) {
+          setLoginBanner('Please enter your Superadmin username first.', 'error');
+          document.getElementById('forgotUsername')?.focus();
+          return;
+        }
+        sendAdminResetOtpBtn.disabled = true;
+        sendAdminResetOtpBtn.textContent = 'Sending Reset OTP...';
+        setLoginBanner('', '');
+        try {
+          const res = await fetch('/api/admin?action=request_reset_otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username })
+          });
+          const data = await res.json();
+          if (data.success && data.resetToken) {
+            pendingAdminResetToken = data.resetToken;
+            adminForgotStep2.classList.remove('hidden');
+            forgotOtpHint.textContent = `✓ OTP sent to ${data.maskedEmail || 'authorized recovery email'}. Valid for 10 minutes.`;
+            if (data.require2FA) {
+              forgot2FAContainer.classList.remove('hidden');
+            } else {
+              forgot2FAContainer.classList.add('hidden');
+            }
+            setLoginBanner(data.message || '6-digit reset OTP sent.', 'success');
+            startResetCooldown(60);
+            document.getElementById('forgotOtpInput')?.focus();
+          } else {
+            setLoginBanner(data.message || data.error || 'Could not send reset OTP.', 'error');
+            sendAdminResetOtpBtn.disabled = false;
+            sendAdminResetOtpBtn.textContent = 'Send 6-Digit Reset OTP';
+          }
+        } catch (err) {
+          setLoginBanner('Server connection error. Please try again.', 'error');
+          sendAdminResetOtpBtn.disabled = false;
+          sendAdminResetOtpBtn.textContent = 'Send 6-Digit Reset OTP';
+        }
+      });
+    }
+
+    if (adminForgotForm) {
+      adminForgotForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = (document.getElementById('forgotUsername')?.value || '').trim();
+        const otp = (document.getElementById('forgotOtpInput')?.value || '').trim();
+        const twoFactorCode = (document.getElementById('forgot2FACode')?.value || '').trim();
+        const newPassword = (document.getElementById('forgotNewPassword')?.value || '').trim();
+        const confirmPassword = (document.getElementById('forgotConfirmPassword')?.value || '').trim();
+        const btn = document.getElementById('confirmAdminResetBtn');
+
+        if (!pendingAdminResetToken) {
+          setLoginBanner('Please request a 6-digit reset OTP first.', 'error');
+          return;
+        }
+        if (!/^\d{6}$/.test(otp)) {
+          setLoginBanner('Please enter the valid 6-digit OTP from your email.', 'error');
+          document.getElementById('forgotOtpInput')?.focus();
+          return;
+        }
+        if (!forgot2FAContainer.classList.contains('hidden') && !/^\d{6}$/.test(twoFactorCode)) {
+          setLoginBanner('Please enter your 6-digit Google Authenticator code.', 'error');
+          document.getElementById('forgot2FACode')?.focus();
+          return;
+        }
+        if (newPassword.length < 10) {
+          setLoginBanner('New password must be at least 10 characters long.', 'error');
+          document.getElementById('forgotNewPassword')?.focus();
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          setLoginBanner('New Password and Confirm New Password do not match.', 'error');
+          document.getElementById('forgotConfirmPassword')?.focus();
+          return;
+        }
+
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Verifying & Resetting...';
+        }
+        try {
+          const res = await fetch('/api/admin?action=reset_password_with_otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, otp, resetToken: pendingAdminResetToken, twoFactorCode, newPassword })
+          });
+          const data = await res.json();
+          if (data.success) {
+            if (adminResetCooldownTimer) {
+              clearInterval(adminResetCooldownTimer);
+              adminResetCooldownTimer = null;
+            }
+            if (sendAdminResetOtpBtn) {
+              sendAdminResetOtpBtn.disabled = false;
+              sendAdminResetOtpBtn.textContent = 'Send 6-Digit Reset OTP';
+            }
+            setLoginBanner('✓ Master password reset! Please log in with your new password.', 'success');
+            document.getElementById('loginUsername').value = username;
+            document.getElementById('loginPassword').value = '';
+            setTimeout(() => {
+              showAdminLoginView();
+              document.getElementById('loginPassword')?.focus();
+            }, 1400);
+          } else {
+            if (data.require2FA) forgot2FAContainer.classList.remove('hidden');
+            setLoginBanner(data.message || data.error || 'Could not reset password.', 'error');
+          }
+        } catch (err) {
+          setLoginBanner('Server connection error. Please try again.', 'error');
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Verify OTP & Reset Password';
+          }
+        }
+      });
+    }
+
     // ─── INITIALIZE AUTHENTICATED WORKSPACE ────────────────────────────────────
     async function initAuthenticatedWorkspace(sessionData) {
       document.getElementById('loginScreen').classList.add('hidden');
@@ -1525,6 +1842,7 @@
 
       // Update 2FA badge
       update2FABadge(sessionData.twoFactorEnabled);
+      updateRecoveryEmailUI(sessionData);
 
       // Load all data
       await refreshAllData();
@@ -2276,6 +2594,90 @@
       } catch (e) {
         showToast('Error disabling 2FA', 'error');
       }
+    }
+
+    function updateRecoveryEmailUI(sessionData) {
+      const badge = document.getElementById('recoveryEmailStatusBadge');
+      const form = document.getElementById('recoveryEmailForm');
+      const emailInput = document.getElementById('recoveryEmailInput');
+      const passInput = document.getElementById('recoveryCurrentPasswordInput');
+      const saveBtn = document.getElementById('saveRecoveryEmailBtn');
+      const twoFaField = document.getElementById('recovery2FAField');
+      if (!badge || !form) return;
+
+      if (sessionData.recoveryEmailLockedByEnv) {
+        badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+        badge.textContent = `Locked by Vercel Env (${sessionData.recoveryEmailMasked || 'set'})`;
+        if (emailInput) { emailInput.disabled = true; emailInput.placeholder = sessionData.recoveryEmailMasked || 'Set via ADMIN_RECOVERY_EMAIL'; }
+        if (passInput) passInput.disabled = true;
+        if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Managed by Vercel Env'; saveBtn.classList.add('opacity-60', 'cursor-not-allowed'); }
+      } else if (sessionData.recoveryEmailConfigured) {
+        badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-400 border border-emerald-500/40';
+        badge.textContent = `Active: ${sessionData.recoveryEmailMasked}`;
+      } else {
+        badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        badge.textContent = 'Not Configured';
+      }
+
+      if (twoFaField) {
+        if (sessionData.twoFactorEnabled && !sessionData.recoveryEmailLockedByEnv) {
+          twoFaField.classList.remove('hidden');
+        } else {
+          twoFaField.classList.add('hidden');
+        }
+      }
+    }
+
+    const recoveryEmailFormEl = document.getElementById('recoveryEmailForm');
+    if (recoveryEmailFormEl) {
+      recoveryEmailFormEl.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const alertBox = document.getElementById('recoveryEmailAlert');
+        const recoveryEmail = (document.getElementById('recoveryEmailInput')?.value || '').trim();
+        const currentPassword = (document.getElementById('recoveryCurrentPasswordInput')?.value || '').trim();
+        const twoFactorCode = (document.getElementById('recovery2FACode')?.value || '').trim();
+        const btn = document.getElementById('saveRecoveryEmailBtn');
+        if (alertBox) alertBox.classList.add('hidden');
+
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+        try {
+          const res = await apiRequest('update_recovery_email', {
+            body: { recoveryEmail, currentPassword, twoFactorCode }
+          });
+          if (res.success) {
+            if (alertBox) {
+              alertBox.className = 'p-3 rounded-xl text-xs font-semibold border bg-emerald-950/70 text-emerald-300 border-emerald-500/40';
+              alertBox.textContent = res.message;
+              alertBox.classList.remove('hidden');
+            }
+            updateRecoveryEmailUI({
+              recoveryEmailConfigured: true,
+              recoveryEmailMasked: res.recoveryEmailMasked,
+              recoveryEmailLockedByEnv: false,
+              twoFactorEnabled: !document.getElementById('recovery2FAField')?.classList.contains('hidden')
+            });
+            recoveryEmailFormEl.reset();
+            showToast('Recovery email saved!', 'success');
+          } else {
+            if (alertBox) {
+              alertBox.className = 'p-3 rounded-xl text-xs font-semibold border bg-rose-950/70 text-rose-300 border-rose-500/40';
+              alertBox.textContent = res.message || res.error || 'Could not update recovery email.';
+              alertBox.classList.remove('hidden');
+            }
+          }
+        } catch (err) {
+          if (alertBox) {
+            alertBox.className = 'p-3 rounded-xl text-xs font-semibold border bg-rose-950/70 text-rose-300 border-rose-500/40';
+            alertBox.textContent = 'Server error while saving recovery email.';
+            alertBox.classList.remove('hidden');
+          }
+        } finally {
+          if (btn && !document.getElementById('recoveryEmailInput')?.disabled) {
+            btn.disabled = false;
+            btn.textContent = 'Save Recovery Email';
+          }
+        }
+      });
     }
 
     // ─── CHANGE PASSWORD ACTION ───────────────────────────────────────────────

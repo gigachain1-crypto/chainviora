@@ -14,7 +14,9 @@ const {
   getAdminJwtSecret,
   hashPassword,
   verifyPassword,
-  sanitizeObject
+  sanitizeObject,
+  isValidEmail,
+  isDisposableOrTestEmail
 } = require('./_security');
 
 function sendResendEmail(payload) {
@@ -46,6 +48,58 @@ function sendResendEmail(payload) {
     req.write(dataString);
     req.end();
   });
+}
+
+async function sendAdminEmail(to, subject, html) {
+  let sendRes = await sendResendEmail({
+    from: 'Chainviora Support <support@chainviora.com>',
+    to,
+    subject,
+    html
+  });
+  if (sendRes.status === 403 && sendRes.data?.message?.includes('not verified')) {
+    sendRes = await sendResendEmail({
+      from: 'Chainviora Security <onboarding@resend.dev>',
+      to,
+      subject,
+      html
+    });
+  }
+  return sendRes;
+}
+
+function getAuthorizedRecoveryEmail(config) {
+  const envEmail = (process.env.ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase();
+  const cfgEmail = (config && config.admin_recovery_email ? String(config.admin_recovery_email) : '').trim().toLowerCase();
+  const email = envEmail || cfgEmail;
+  if (!email || !isValidEmail(email) || isDisposableOrTestEmail(email)) return '';
+  return email;
+}
+
+function maskEmail(email) {
+  if (!email || !email.includes('@')) return 'authorized email';
+  const [local, domain] = email.split('@');
+  const head = local.slice(0, Math.min(2, local.length));
+  return `${head}***@${domain}`;
+}
+
+function escapeEmailHtml(val) {
+  return String(val || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function computeAdminResetSig(config, recoveryEmail, nonce, otp, expiresAt) {
+  const secret = getAdminJwtSecret(config);
+  const userNorm = String((config && config.admin_username) || '').trim().toLowerCase();
+  const ver = (config && config.token_version) || 1;
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`admin-reset-v1:${userNorm}:${recoveryEmail}:${ver}:${nonce}:${otp}:${expiresAt}`)
+    .digest('hex');
 }
 
 // Track failed admin logins per IP in memory (locks out 15 min after 5 bad tries)
@@ -283,11 +337,13 @@ module.exports = async (req, res) => {
   const clientIp = getClientIp(req);
   const action = req.query.action || (req.body && req.body.action);
 
-  const rateCfg = (action === 'login' || action === 'change_password')
-    ? { max: 5, windowMs: 60 * 1000 }
-    : action === 'process_withdrawal'
-      ? { max: 10, windowMs: 60 * 1000 }
-      : { max: 30, windowMs: 60 * 1000 };
+  const rateCfg = (action === 'request_reset_otp')
+    ? { max: 3, windowMs: 60 * 1000 }
+    : (action === 'login' || action === 'change_password' || action === 'reset_password_with_otp' || action === 'update_recovery_email')
+      ? { max: 5, windowMs: 60 * 1000 }
+      : action === 'process_withdrawal'
+        ? { max: 10, windowMs: 60 * 1000 }
+        : { max: 30, windowMs: 60 * 1000 };
 
   if (isRateLimited(clientIp, `admin::${action || 'general'}`, rateCfg.max, rateCfg.windowMs)) {
     res.setHeader('Retry-After', '60');
@@ -407,7 +463,10 @@ module.exports = async (req, res) => {
         role: 'superadmin',
         permissions: ['*'],
         name: 'Super Administrator',
-        twoFactorEnabled: !!config.two_factor_enabled
+        twoFactorEnabled: !!config.two_factor_enabled,
+        recoveryEmailConfigured: !!getAuthorizedRecoveryEmail(config),
+        recoveryEmailMasked: getAuthorizedRecoveryEmail(config) ? maskEmail(getAuthorizedRecoveryEmail(config)) : '',
+        recoveryEmailLockedByEnv: !!(process.env.ADMIN_RECOVERY_EMAIL || '').trim()
       });
     }
 
@@ -448,6 +507,264 @@ module.exports = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Invalid credentials' });
   }
 
+  // 2B. ADMIN FORGOT PASSWORD: REQUEST 6-DIGIT OTP (STRICTLY TO SERVER-CONFIGURED OWNER EMAIL)
+  if (action === 'request_reset_otp') {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+    if (isLoginLocked(clientIp)) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many failed attempts. Password reset temporarily locked for 15 minutes.'
+      });
+    }
+
+    let cleanUsername = '';
+    try {
+      const safeMeta = sanitizeObject({ username: (req.body || {}).username });
+      cleanUsername = safeMeta.username ? String(safeMeta.username).trim() : '';
+    } catch (sErr) {
+      return res.status(400).json({ success: false, message: 'Invalid characters in username.' });
+    }
+
+    if (!cleanUsername) {
+      return res.status(400).json({ success: false, message: 'Please enter your admin username.' });
+    }
+
+    if (!config.admin_username || cleanUsername.toLowerCase() !== config.admin_username.toLowerCase()) {
+      recordFailedLogin(clientIp);
+      await writeAuditLog(supabase, cleanUsername, 'reset_otp_unknown_user', clientIp, null, {});
+      return res.status(400).json({ success: false, message: 'Invalid admin username.' });
+    }
+
+    const recoveryEmail = getAuthorizedRecoveryEmail(config);
+    if (!recoveryEmail) {
+      await writeAuditLog(supabase, config.admin_username, 'reset_otp_unconfigured', clientIp, null, {});
+      return res.status(503).json({
+        success: false,
+        message: 'Admin recovery email is not configured on the server. Set ADMIN_RECOVERY_EMAIL in Vercel Environment Variables.'
+      });
+    }
+
+    const lastSentMs = config.last_reset_otp_sent_at ? Date.parse(config.last_reset_otp_sent_at) : 0;
+    if (lastSentMs && (Date.now() - lastSentMs) < 60 * 1000) {
+      const waitSec = Math.ceil((60 * 1000 - (Date.now() - lastSentMs)) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${waitSec}s before requesting another reset code.`
+      });
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const resetNonce = crypto.randomBytes(16).toString('hex');
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    const sig = computeAdminResetSig(config, recoveryEmail, resetNonce, otp, expiresAt);
+    const resetToken = `${sig}.${expiresAt}`;
+
+    const emailSubject = 'GIGACHAIN Admin Password Reset Code';
+    const emailHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+      <body style="margin:0;padding:0;background-color:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f8fafc;">
+        <div style="max-width:520px;margin:28px auto;background:#0f172a;border:1px solid #334155;border-radius:16px;overflow:hidden;">
+          <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);padding:26px 24px;text-align:center;border-bottom:1px solid #334155;">
+            <div style="font-size:11px;font-weight:800;color:#fbbf24;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:6px;">GIGACHAIN Admin Security</div>
+            <h1 style="margin:0;font-size:20px;font-weight:800;color:#ffffff;">Admin Password Reset Code</h1>
+          </div>
+          <div style="padding:26px 24px;">
+            <p style="font-size:14px;color:#cbd5e1;line-height:1.6;margin-top:0;">A password reset was requested for Superadmin account <strong>${escapeEmailHtml(config.admin_username)}</strong>.</p>
+            <div style="background:#020617;border:1px solid #f59e0b;border-radius:12px;padding:18px;text-align:center;margin:20px 0;">
+              <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Your 6-Digit Reset OTP</div>
+              <div style="font-size:32px;font-weight:900;letter-spacing:8px;color:#fbbf24;font-family:monospace;">${otp}</div>
+              <div style="font-size:11px;color:#94a3b8;margin-top:8px;">Valid for 10 minutes &bull; Single-use only</div>
+            </div>
+            <p style="font-size:12px;color:#94a3b8;line-height:1.5;margin-bottom:0;">Request IP: <code style="color:#e2e8f0;">${escapeEmailHtml(clientIp)}</code><br>If you did not request this reset, ignore this email and verify your admin security settings immediately.</p>
+          </div>
+        </div>
+      </body>
+      </html>`;
+
+    const sendRes = await sendAdminEmail(recoveryEmail, emailSubject, emailHtml);
+    if (!(sendRes.status >= 200 && sendRes.status < 300)) {
+      console.error('Admin reset OTP email failed:', sendRes.status, sendRes.data || sendRes.error);
+      await writeAuditLog(supabase, config.admin_username, 'reset_otp_email_failed', clientIp, null, { status: sendRes.status });
+      const errMsg = sendRes.data?.message || '';
+      if (errMsg.includes('testing emails') || errMsg.includes('testing email address')) {
+        return res.status(400).json({
+          success: false,
+          message: "Resend Notice: Verify 'chainviora.com' domain in Resend to deliver admin reset OTP."
+        });
+      }
+      return res.status(502).json({
+        success: false,
+        message: 'Failed to send reset OTP email. Check Resend API configuration.'
+      });
+    }
+
+    config.active_reset = {
+      nonce: resetNonce,
+      expires_at: expiresAt,
+      attempts: 0
+    };
+    config.last_reset_otp_sent_at = new Date().toISOString();
+    await saveAdminConfig(supabase, config);
+    await writeAuditLog(supabase, config.admin_username, 'reset_otp_sent', clientIp, null, { to: maskEmail(recoveryEmail) });
+
+    return res.status(200).json({
+      success: true,
+      resetToken,
+      maskedEmail: maskEmail(recoveryEmail),
+      require2FA: !!(config.two_factor_enabled && config.two_factor_secret),
+      message: `6-digit reset OTP sent to ${maskEmail(recoveryEmail)}. Valid for 10 minutes.`
+    });
+  }
+
+  // 2C. ADMIN FORGOT PASSWORD: VERIFY OTP (+ 2FA IF ENABLED) & RESET MASTER PASSWORD
+  if (action === 'reset_password_with_otp') {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+
+    if (isLoginLocked(clientIp)) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many failed attempts. Password reset temporarily locked for 15 minutes.'
+      });
+    }
+
+    const rawBody = req.body || {};
+    let cleanUsername = '';
+    let cleanOtp = '';
+    let cleanToken = '';
+    let cleanTwoFactor = '';
+    try {
+      const safeMeta = sanitizeObject({
+        username: rawBody.username,
+        otp: rawBody.otp,
+        resetToken: rawBody.resetToken,
+        twoFactorCode: rawBody.twoFactorCode
+      });
+      cleanUsername = safeMeta.username ? String(safeMeta.username).trim() : '';
+      cleanOtp = safeMeta.otp ? String(safeMeta.otp).trim() : '';
+      cleanToken = safeMeta.resetToken ? String(safeMeta.resetToken).trim() : '';
+      cleanTwoFactor = safeMeta.twoFactorCode ? String(safeMeta.twoFactorCode).trim() : '';
+    } catch (sErr) {
+      return res.status(400).json({ success: false, message: 'Invalid characters in reset request.' });
+    }
+
+    const cleanNew = String(rawBody.newPassword || '').trim();
+
+    if (!cleanUsername || !cleanOtp || !cleanToken || !cleanNew) {
+      return res.status(400).json({ success: false, message: 'Username, 6-digit OTP, reset token, and new password are required.' });
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ success: false, message: 'OTP must be a valid 6-digit code.' });
+    }
+    if (cleanNew.length < 10 || cleanNew.length > 128) {
+      return res.status(400).json({ success: false, message: 'New password must be between 10 and 128 characters.' });
+    }
+
+    if (!config.admin_username || cleanUsername.toLowerCase() !== config.admin_username.toLowerCase()) {
+      recordFailedLogin(clientIp);
+      return res.status(400).json({ success: false, message: 'Invalid admin username.' });
+    }
+
+    const recoveryEmail = getAuthorizedRecoveryEmail(config);
+    if (!recoveryEmail) {
+      return res.status(503).json({ success: false, message: 'Admin recovery email is not configured on the server.' });
+    }
+
+    const tokenMatch = cleanToken.match(/^([a-f0-9]{64})\.(\d+)$/i);
+    if (!tokenMatch) {
+      recordFailedLogin(clientIp);
+      return res.status(400).json({ success: false, message: 'Invalid reset token format. Please request a new OTP.' });
+    }
+
+    const providedSig = tokenMatch[1].toLowerCase();
+    const tokenExpiresAt = parseInt(tokenMatch[2], 10);
+
+    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+    const usedTokens = Array.isArray(config.used_reset_tokens) ? config.used_reset_tokens : [];
+    if (usedTokens.includes(tokenHash)) {
+      return res.status(409).json({ success: false, message: 'This reset code has already been used. Please request a new OTP.' });
+    }
+
+    const activeReset = config.active_reset;
+    if (!activeReset || !activeReset.nonce || !activeReset.expires_at) {
+      return res.status(400).json({ success: false, message: 'No active reset request found. Please request a new OTP.' });
+    }
+
+    if (Date.now() > tokenExpiresAt || Date.now() > activeReset.expires_at || tokenExpiresAt !== activeReset.expires_at) {
+      delete config.active_reset;
+      await saveAdminConfig(supabase, config);
+      return res.status(400).json({ success: false, message: 'Reset OTP has expired. Please request a new code.' });
+    }
+
+    const expectedSig = computeAdminResetSig(config, recoveryEmail, activeReset.nonce, cleanOtp, tokenExpiresAt);
+    const sigMatch = /^[a-f0-9]{64}$/i.test(providedSig) &&
+      crypto.timingSafeEqual(Buffer.from(providedSig, 'hex'), Buffer.from(expectedSig, 'hex'));
+
+    if (!sigMatch) {
+      recordFailedLogin(clientIp);
+      activeReset.attempts = (activeReset.attempts || 0) + 1;
+      const exhausted = activeReset.attempts >= 5;
+      if (exhausted) delete config.active_reset;
+      await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, config.admin_username, 'reset_password_failed', clientIp, null, { reason: 'bad_otp', exhausted });
+      return res.status(exhausted ? 429 : 400).json({
+        success: false,
+        message: exhausted
+          ? 'Too many incorrect OTP attempts. This code has been invalidated; request a new OTP.'
+          : 'Invalid 6-digit OTP code.'
+      });
+    }
+
+    if (config.two_factor_enabled && config.two_factor_secret) {
+      if (!cleanTwoFactor || !verifyTOTP(cleanTwoFactor, config.two_factor_secret)) {
+        recordFailedLogin(clientIp);
+        activeReset.attempts = (activeReset.attempts || 0) + 1;
+        const exhausted = activeReset.attempts >= 5;
+        if (exhausted) delete config.active_reset;
+        await saveAdminConfig(supabase, config);
+        await writeAuditLog(supabase, config.admin_username, 'reset_password_failed_2fa', clientIp, null, { exhausted });
+        return res.status(exhausted ? 429 : 401).json({
+          success: false,
+          require2FA: true,
+          message: exhausted
+            ? 'Too many failed 2FA attempts. Reset code invalidated; request a new OTP.'
+            : 'Valid 6-digit Google Authenticator code is required to reset the password.'
+        });
+      }
+    }
+
+    config.used_reset_tokens = [tokenHash, ...usedTokens].slice(0, 20);
+    delete config.active_reset;
+    config.admin_password_hash = hashPassword(cleanNew);
+    delete config.admin_password;
+    config.token_version = (config.token_version || 1) + 1;
+    config.jwt_secret = crypto.randomBytes(32).toString('hex');
+    clearFailedLogin(clientIp);
+
+    await saveAdminConfig(supabase, config);
+    await writeAuditLog(supabase, config.admin_username, 'reset_password_with_otp_success', clientIp, null, {});
+
+    try {
+      await sendAdminEmail(
+        recoveryEmail,
+        'Security Alert: GIGACHAIN Admin Password Was Reset',
+        `<div style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:24px;border-radius:12px;">
+          <h2 style="color:#fbbf24;margin-top:0;">Admin Password Reset Confirmed</h2>
+          <p>The password for Superadmin account <strong>${escapeEmailHtml(config.admin_username)}</strong> was just reset.</p>
+          <p style="font-size:13px;color:#94a3b8;">Time: ${new Date().toISOString()}<br>IP: ${escapeEmailHtml(clientIp)}</p>
+          <p style="font-size:12px;color:#fca5a5;">All previous admin sessions have been revoked. If you did NOT perform this action, lock your Vercel &amp; Supabase credentials immediately.</p>
+        </div>`
+      );
+    } catch (e) { }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Admin password reset successfully! All old sessions revoked. Please login with your new password.'
+    });
+  }
+
   // ─── AUTHENTICATION SHIELD ──────────────────────────────────────────────────
   const authHeader = req.headers.authorization || '';
   const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -457,7 +774,7 @@ module.exports = async (req, res) => {
     return res.status(401).json({ success: false, message: 'Unauthorized. Session expired or invalid.' });
   }
 
-  if (req.method === 'POST' && req.body && action !== 'change_password' && action !== 'create_staff') {
+  if (req.method === 'POST' && req.body && action !== 'change_password' && action !== 'create_staff' && action !== 'update_recovery_email') {
     try {
       req.body = sanitizeObject(req.body);
     } catch (sErr) {
@@ -471,6 +788,8 @@ module.exports = async (req, res) => {
   try {
     // ─── 3. Verify Session ──────────────────────────────────────────────────
     if (action === 'verify_session') {
+      const recoveryEmail = getAuthorizedRecoveryEmail(config);
+      const lockedByEnv = !!(process.env.ADMIN_RECOVERY_EMAIL || '').trim();
       return res.status(200).json({
         success: true,
         session: {
@@ -478,8 +797,56 @@ module.exports = async (req, res) => {
           name: session.name,
           role: session.role,
           permissions: session.permissions,
-          twoFactorEnabled: !!config.two_factor_enabled
+          twoFactorEnabled: !!config.two_factor_enabled,
+          recoveryEmailConfigured: !!recoveryEmail,
+          recoveryEmailMasked: recoveryEmail ? maskEmail(recoveryEmail) : '',
+          recoveryEmailLockedByEnv: lockedByEnv
         }
+      });
+    }
+
+    // ─── 4B. Update Admin Recovery Email (Superadmin only) ───────────────────
+    if (action === 'update_recovery_email') {
+      if (!isSuperAdmin) return res.status(403).json({ success: false, message: 'Only Superadmin can configure recovery email.' });
+      if ((process.env.ADMIN_RECOVERY_EMAIL || '').trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Recovery email is locked by the ADMIN_RECOVERY_EMAIL Vercel environment variable.'
+        });
+      }
+
+      const { recoveryEmail, currentPassword, twoFactorCode } = req.body || {};
+      const cleanEmail = String(recoveryEmail || '').trim().toLowerCase();
+      const cleanCurrent = String(currentPassword || '').trim();
+
+      if (!cleanCurrent || !cleanEmail) {
+        return res.status(400).json({ success: false, message: 'Current password and valid recovery email are required.' });
+      }
+      if (!isValidEmail(cleanEmail) || isDisposableOrTestEmail(cleanEmail)) {
+        return res.status(400).json({ success: false, message: 'Please enter a valid non-disposable recovery email address.' });
+      }
+
+      const storedPass = config.admin_password_hash || config.admin_password;
+      if (!verifyPassword(cleanCurrent, storedPass)) {
+        await writeAuditLog(supabase, session.sub, 'update_recovery_email_failed', clientIp, null, { reason: 'bad_password' });
+        return res.status(400).json({ success: false, message: 'Current password is incorrect.' });
+      }
+
+      if (config.two_factor_enabled && config.two_factor_secret) {
+        if (!twoFactorCode || !verifyTOTP(String(twoFactorCode).trim(), config.two_factor_secret)) {
+          return res.status(401).json({ success: false, message: 'Valid 6-digit Google Authenticator code required.' });
+        }
+      }
+
+      const oldMasked = config.admin_recovery_email ? maskEmail(config.admin_recovery_email) : 'none';
+      config.admin_recovery_email = cleanEmail;
+      await saveAdminConfig(supabase, config);
+      await writeAuditLog(supabase, session.sub, 'update_recovery_email', clientIp, null, { old: oldMasked, next: maskEmail(cleanEmail) });
+
+      return res.status(200).json({
+        success: true,
+        recoveryEmailMasked: maskEmail(cleanEmail),
+        message: `Admin recovery email updated to ${maskEmail(cleanEmail)}.`
       });
     }
 
