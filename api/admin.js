@@ -68,10 +68,12 @@ async function sendAdminEmail(to, subject, html) {
   return sendRes;
 }
 
+const DEFAULT_ADMIN_RECOVERY_EMAIL = 'support@chainviora.com';
+
 function getAuthorizedRecoveryEmail(config) {
   const envEmail = (process.env.ADMIN_RECOVERY_EMAIL || '').trim().toLowerCase();
   const cfgEmail = (config && config.admin_recovery_email ? String(config.admin_recovery_email) : '').trim().toLowerCase();
-  const email = envEmail || cfgEmail;
+  const email = envEmail || cfgEmail || DEFAULT_ADMIN_RECOVERY_EMAIL;
   if (!email || !isValidEmail(email) || isDisposableOrTestEmail(email)) return '';
   return email;
 }
